@@ -77,7 +77,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | EG-01 | Root setup, replay and outcome contract | — | DONE | EG-01 commit; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
 | EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | EG-02 commit; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
 | EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | EG-03 commit; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
-| EG-04 | Workspace list and position editor | EG-01, EG-02 | TODO | — |
+| EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | EG-04 commit; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
 | EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | TODO | — |
 | EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | TODO | — |
 | EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | TODO | — |
@@ -115,7 +115,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-04 — Workspace list and manual/FEN setup
 
-**Status: TODO.** Files src/WorkspaceRoot.tsx, proposed EndgamesWorkspace.tsx/EndgameSetup.tsx, styles.
+**Status: DONE.** Files src/WorkspaceRoot.tsx, proposed EndgamesWorkspace.tsx/EndgameSetup.tsx, styles.
 
 - Lazy-mount Endgames with active prop, aria-pressed navigation, focus/scroll, optional VITE_HIDE_MENU=endgames, no change to persisted Games/Openings startup choice. List first, independent of archive and engines; display loading/error/empty states and bounded paging. Implement create/setup, delete confirmation, opening saved row as analysis entry (wire full analysis in EG-06; clearly label unavailable actions until implemented), Play again from copied root.
 - Reuse Chessground lifecycle from PieceMode, FEN draft UX from PositionSearchBoard, existing flip/resize, accessible palette buttons (color + piece), click-to-place/remove in addition to drag/drop. Clear/reset, side to move, human color, FEN fields, paste/copy, inline error. Board and FEN share one draft; invalid FEN keeps last displayed valid arrangement while draft remains invalid. Provide persistent user arrows/squares in setup; distinguish brush mode from piece placement.

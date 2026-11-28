@@ -3,7 +3,8 @@ import App from './App';
 const OpeningWorkspace = lazy(() => import('./OpeningWorkspace').then(module => ({ default: module.OpeningWorkspace })));
 const PersonalStudiesWorkspace = lazy(() => import('./PersonalStudiesWorkspace'));
 const MaiaWorkspace = lazy(() => import('./MaiaWorkspace'));
-type Workspace = 'games' | 'openings' | 'studies' | 'maia';
+const EndgamesWorkspace = lazy(() => import('./EndgamesWorkspace'));
+type Workspace = 'games' | 'openings' | 'studies' | 'maia' | 'endgames';
 const hiddenMenuSetting: string = import.meta.env.DEV ? '' : import.meta.env.VITE_HIDE_MENU ?? '';
 const hiddenMenuItems = hiddenMenuSetting.split(',').map(item => item.trim());
 
@@ -12,8 +13,9 @@ export default function WorkspaceRoot() {
   const [openingMounted, setOpeningMounted] = useState(false);
   const [maiaMounted, setMaiaMounted] = useState(false);
   const [studiesMounted, setStudiesMounted] = useState(false);
+  const [endgamesMounted, setEndgamesMounted] = useState(false);
   const focus = useRef<Partial<Record<Workspace, HTMLElement>>>({});
-  const scroll = useRef({ games: 0, openings: 0, studies: 0, maia: 0 });
+  const scroll = useRef({ games: 0, openings: 0, studies: 0, maia: 0, endgames: 0 });
   const selected = useRef(false);
   useEffect(() => {
     let alive = true;
@@ -32,6 +34,7 @@ export default function WorkspaceRoot() {
     if (next === 'openings') setOpeningMounted(true);
     if (next === 'studies') setStudiesMounted(true);
     if (next === 'maia') setMaiaMounted(true);
+    if (next === 'endgames') setEndgamesMounted(true);
     setWorkspace(next);
     requestAnimationFrame(() => {
       window.scrollTo(0, scroll.current[next]);
@@ -44,6 +47,7 @@ export default function WorkspaceRoot() {
     <button type="button" aria-pressed={workspace === 'openings'} onClick={() => select('openings')}>Openings</button>
     {!hiddenMenuItems.includes('studies') && <button type="button" aria-pressed={workspace === 'studies'} onClick={() => select('studies')}>My Studies</button>}
     {!hiddenMenuItems.includes('maia') && <button type="button" aria-pressed={workspace === 'maia'} onClick={() => select('maia')}>Maia</button>}
+    {!hiddenMenuItems.includes('endgames') && <button type="button" aria-pressed={workspace === 'endgames'} onClick={() => select('endgames')}>Endgames</button>}
   </nav>
     <div className="workspace-pane" hidden={workspace !== 'games'} onFocusCapture={event => { focus.current.games = event.target; }}><App active={workspace === 'games'} /></div>
     {openingMounted && <div className="workspace-pane" hidden={workspace !== 'openings'} onFocusCapture={event => { focus.current.openings = event.target; }}>
@@ -54,6 +58,9 @@ export default function WorkspaceRoot() {
     </div>}
     {maiaMounted && <div className="workspace-pane" hidden={workspace !== 'maia'} onFocusCapture={event => { focus.current.maia = event.target; }}>
       <Suspense fallback={<p role="status">Loading Maia…</p>}><MaiaWorkspace active={workspace === 'maia'} /></Suspense>
+    </div>}
+    {endgamesMounted && <div className="workspace-pane" hidden={workspace !== 'endgames'} inert={workspace !== 'endgames'} onFocusCapture={event => { focus.current.endgames = event.target; }}>
+      <Suspense fallback={<p role="status">Loading Endgames…</p>}><EndgamesWorkspace active={workspace === 'endgames'} /></Suspense>
     </div>}
   </div>;
 }

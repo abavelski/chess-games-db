@@ -1,0 +1,47 @@
+ .endgames-workspace {
+  max-width: 1450px;
+  margin: auto;
+  padding: clamp(.8rem, 2vw, 1.5rem);
+  min-width: 0;
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 1.65rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.2rem; }
+  button, input, select, textarea { font: inherit; }
+  button { padding: .4rem .62rem; cursor: pointer; }
+  button:disabled { cursor: default; }
+  button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -3px; }
+  :focus-visible { outline: 2px solid #556eac; outline-offset: 2px; }
+  label { display: grid; gap: .25rem; min-width: 0; }
+  input, select, textarea { padding: .4rem; width: 100%; min-width: 0; box-sizing: border-box; }
+  textarea { resize: vertical; }
+  dialog { max-width: min(420px, 90vw); }
+  dialog p { margin: .75rem 0; overflow-wrap: anywhere; }
+  code { overflow-wrap: anywhere; }
+
+  .endgame-layout { display: grid; grid-template-columns: minmax(230px, min(55vw, 70vh)) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .endgame-board { width: 100%; aspect-ratio: 1; }
+  .endgame-board[role=button] { cursor: crosshair; }
+  .endgame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .5rem 0; }
+  .endgame-fields { display: grid; gap: .65rem; align-content: start; }
+  .endgame-fields .endgame-actions { margin: 0; }
+  .endgame-fields-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .endgame-fields-row > label { flex: 1 1 6rem; }
+  .endgame-palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: .25rem; max-width: 340px; }
+  .endgame-palette button { font-size: 1.45rem; padding: .2rem; }
+  .endgame-help { font-size: .85rem; }
+  .endgame-attempts { display: grid; gap: .55rem; list-style: none; padding: 0; }
+  .endgame-attempts li { display: grid; grid-template-columns: 78px minmax(120px, 1fr) minmax(170px, auto); align-items: center; gap: .7rem; border-bottom: 1px solid #a8a29a; padding: .5rem 0; }
+  .endgame-attempts p { margin: .2rem 0; }
+  .endgame-title { font-weight: 700; overflow-wrap: anywhere; text-align: left; }
+  .endgame-thumbnail { pointer-events: none; }
+}
+

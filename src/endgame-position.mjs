@@ -55,7 +55,7 @@ export function validateEndgameFen(input) {
 export function editEndgameBoard(fen, changes) {
   const [pieces, turn, rights, ep, half, full] = fen.split(' ');
   const { board } = parseFen(pieces).unwrap();
-  let touched = [];
+  const touched = [];
   for (const [name, symbol] of Object.entries(changes)) {
     const square = parseSquare(name);
     const piece = symbol && parsePiece(symbol);
@@ -64,7 +64,7 @@ export function editEndgameBoard(fen, changes) {
     else board.take(square);
     touched.push(square);
   }
-  const retained = [...rights].filter(right => right !== '-' && !rightsSquares[right].some(square => touched.includes(square))).join('');
+  const retained = [...rights].filter(right => right !== '-' && !rightsSquares[right]?.some(square => touched.includes(square))).join('');
   return [makeBoardFen(board), turn, retained || '-', touched.length ? '-' : ep, half, full].join(' ');
 }
 
