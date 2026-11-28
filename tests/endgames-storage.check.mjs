@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parsePgn, startingPosition } from 'chessops/pgn';
+import { EndgamesStore } from '../lib/endgames/storage.mjs';
+import { endgamePgn } from '../lib/endgames/pgn.mjs';
+
+const draft = { title: 'Rooks', initialFen: '4k3/8/8/8/8/8/8/R3K2R b KQ - 9 42', humanColor: 'white', engine: 'maia', rating: 1500 };
+const target = attempt => ({ id: attempt.id, expectedRevision: attempt.revision });
+const move = (store, attempt, uci, actor, extra = {}) => store.appendMove({
+  ...target(attempt), expectedPly: attempt.moves.length, uci, actor, ...extra,
+});
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'endgames-'));
+  const path = join(dir, 'endgames.sqlite3'), store = new EndgamesStore(path);
+  t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  return { dir, path, store };
+}
+
+test('append, switch opponents, annotate, export and reopen an isolated attempt', async t => {
+  const { dir, store } = fixture(t);
+  const neighbours = ['archive.sqlite3', 'personal-studies.sqlite3'].map(name => join(dir, name));
+  for (const file of neighbours) writeFileSync(file, 'unrelated bytes');
+  const root = store.create(draft);
+  assert.match(endgamePgn(root), /\*\s*$/);
+  assert.throws(() => move(store, root, 'e8d7', 'human'), /Wrong side/);
+  assert.throws(() => move(store, root, 'e8d2', 'engine', {engine: 'maia', rating: 1500}), /Illegal/);
+  const ply1 = move(store, root, 'e8d7', 'engine', {engine: 'maia', rating: 1500});
+  assert.throws(() => move(store, root, 'e8d7', 'engine', {engine: 'maia', rating: 1500}), /Reload/);
+  let saved = move(store, ply1, 'e1g1', 'human');
+  saved = store.setOpponent({...target(saved), engine: 'stockfish', rating: null});
+  saved = move(store, saved, 'd7c6', 'engine', {engine: 'stockfish', rating: null});
+  saved = store.setAnnotations({...target(saved), ply: 2, annotation: {note: 'Castling', nags: [2], shapes: [{brush:'blue', orig:'c6'}]}});
+  assert.throws(() => store.setAnnotations({...target(saved), ply: 0, annotation: {nags: [2]}}), /Invalid move annotations/);
+  const pgn = endgamePgn(saved);
+  assert.match(pgn, /42\.\.\. Kd7/);
+  assert.match(pgn, /43\. O-O \$2/);
+  assert.match(pgn, /Maia 1500/);
+  assert.match(pgn, /Stockfish/);
+  const [game] = parsePgn(pgn);
+  assert.equal(game.headers.get('FEN'), draft.initialFen);
+  assert.equal(startingPosition(game.headers).unwrap().fullmoves, 42);
+  assert.deepEqual([...game.moves.mainline()].map(ply => ply.san), saved.sans);
+  assert.equal(saved.moves[1].uci, 'e1h1');
+  assert.equal(store.list({limit: 1}).rows[0].lastEngine, 'stockfish');
+  const backupPath = join(dir, 'backup.sqlite3');
+  await store.backup(backupPath);
+  await assert.rejects(store.backup(backupPath), /EEXIST/);
+  const backup = new EndgamesStore(backupPath);
+  try { assert.deepEqual(backup.get(saved.id), saved); } finally { backup.close(); }
+  store.close();
+  assert.deepEqual(store.get(saved.id), saved);
+  const copy = store.create(draft);
+  assert.notEqual(copy.id, saved.id);
+  assert.equal(store.list({limit: 1, offset: 1}).rows.length, 1);
+  store.delete(target(saved));
+  assert.equal(store.open().prepare('SELECT count(*) AS count FROM attempt_moves').get().count, 0);
+  assert.equal(store.open().prepare('SELECT count(*) AS count FROM attempt_annotations').get().count, 0);
+  for (const file of neighbours) assert.equal(readFileSync(file, 'utf8'), 'unrelated bytes');
+});
+
+test('terminal outcomes and storage failures are atomic', t => {
+  const { store } = fixture(t);
+  const mate = store.create({...draft, initialFen: '7k/8/5KQ1/8/8/8/8/8 w - - 149 1'});
+  const db = store.open();
+  db.exec("CREATE TRIGGER fail_save BEFORE UPDATE ON attempts BEGIN SELECT RAISE(ABORT, 'disk simulation'); END");
+  assert.throws(() => move(store, mate, 'g6g7', 'human'), /disk simulation/);
+  assert.deepEqual(store.get(mate.id), mate);
+  db.exec('DROP TRIGGER fail_save');
+  const finished = move(store, mate, 'g6g7', 'human');
+  assert.equal(finished.result, '1-0');
+  assert.equal(finished.reason, 'checkmate');
+  assert.throws(() => move(store, finished, 'h8h7', 'engine'), /ended/);
+  assert.match(endgamePgn(finished), /\[Result "1-0"\][\s\S]*Qg7# 1-0/);
+  const claimable = store.create({...draft, humanColor: 'black', initialFen: draft.initialFen.replace(' 9 ', ' 100 ')});
+  assert.equal(store.finish({...target(claimable), reason: 'claim'}).result, '1/2-1/2');
+  const fresh = store.create(draft);
+  assert.throws(() => store.finish({...target(fresh), reason: 'claim'}), /cannot be claimed/);
+  assert.equal(store.finish({...target(fresh), reason: 'abandon'}).result, '*');
+});
+
+test('bad schema or non-SQLite files are left intact', t => {
+  const { path, store } = fixture(t);
+  writeFileSync(path, 'not SQLite');
+  assert.throws(() => store.open(), /Cannot open/);
+  assert.equal(readFileSync(path, 'utf8'), 'not SQLite');
+  writeFileSync(path, '');
+  assert.throws(() => store.open(), /Unsupported/);
+  assert.equal(readFileSync(path).length, 0);
+});

@@ -6,6 +6,7 @@ import { ChessArchive } from './database.mjs';
 import { registerEngineIpc } from './engine-ipc.mjs';
 import { createKindlePlayController, registerKindlePlayIpc } from './kindle-play-lifecycle.mjs';
 import { registerOpeningWorkspace } from './opening-workspace.mjs';
+import { registerEndgames } from './endgames.mjs';
 import { registerPersonalStudies } from './personal-studies.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -14,6 +15,7 @@ let archive;
 let currentPath = null;
 let openingWorkspace;
 let personalStudies;
+let endgames;
 
 const preferencePath = () => join(app.getPath('userData'), 'archive.json');
 
@@ -74,6 +76,8 @@ function createWindow() {
 app.whenReady().then(() => {
   personalStudies = registerPersonalStudies({ app, ipcMain, dialog, clipboard, getWindow: () => window,
     authorize: event => Boolean(window && event.sender === window.webContents) });
+  endgames = registerEndgames({ app, ipcMain, dialog, clipboard, getWindow: () => window,
+    authorize: event => Boolean(window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame) });
   const engines = registerEngineIpc({ app, ipcMain, dialog });
   registerKindlePlayIpc({ ipcMain, controller: createKindlePlayController(app, engines.settings, { store: personalStudies.store }),
     authorize: event => Boolean(window && event.sender === window.webContents) });
@@ -122,6 +126,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
+  endgames?.close();
   personalStudies?.close();
   void openingWorkspace?.close();
   archive?.close();

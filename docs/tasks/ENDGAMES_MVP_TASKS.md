@@ -75,7 +75,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | ID | Task | Depends on | Status | Evidence |
 | --- | --- | --- | --- | --- |
 | EG-01 | Root setup, replay and outcome contract | — | DONE | EG-01 commit; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
-| EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | TODO | — |
+| EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | EG-02 commit; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
 | EG-03 | Safe shared engine move/cancellation contract | EG-01 | TODO | — |
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | TODO | — |
 | EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | TODO | — |
@@ -95,7 +95,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-02 — Isolated persistence, IPC, PGN and backup
 
-**Status: TODO.** Proposed lib/endgames/{storage,validation,pgn}.mjs, electron/endgames.mjs, src/endgame-types.ts; wire main/preload.
+**Status: DONE.** Proposed lib/endgames/{storage,validation,pgn}.mjs, electron/endgames.mjs, src/endgame-types.ts; wire main/preload.
 
 - Implement schema, parameterized CRUD, paging, transactional append/terminal/metadata/annotations, revision and ply CAS; validate complete history at boundaries and enforce immutable root/actor/side. Test with disposable DB paths. Follow PersonalStudiesStore lifecycle and authorization; lazy opening means no unrelated startup failure. Close on app quit. No archive, personal study or opening schema changes.
 - Serialize deterministic PGN from canonical history and annotations including Black start and all six FEN fields. Test zero-ply, unfinished, finished, mixed-engine and export/import via chessops. Add safe copy/export/verified backup handlers; backup includes all attempts, annotations and provenance. Ensure electron-builder includes added runtime modules (lib/**/*.mjs and src/*.mjs are currently packaged; update patterns if structure changes).

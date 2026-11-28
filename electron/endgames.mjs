@@ -1,0 +1,45 @@
+import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { EndgamesStore } from '../lib/endgames/storage.mjs';
+import { requestFields } from '../lib/endgames/validation.mjs';
+import { endgamePgn } from '../lib/endgames/pgn.mjs';
+
+export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, authorize }) {
+  const store = new EndgamesStore(join(app.getPath('userData'), 'endgames.sqlite3'));
+  const get = request => { requestFields(request, ['id']); return store.get(request.id); };
+  const save = async (title, defaultPath, extension, write) => {
+    const answer = await dialog.showSaveDialog(getWindow(), { title, defaultPath, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
+    if (answer.canceled || !answer.filePath) return { canceled: true };
+    await write(answer.filePath);
+    return { canceled: false };
+  };
+  const actions = {
+    status: () => { store.open(); return { schemaVersion: 1 }; },
+    list: input => store.list(input),
+    get,
+    create: input => store.create(input),
+    appendMove: input => store.appendMove(input),
+    setOpponent: input => store.setOpponent(input),
+    setAnnotations: input => store.setAnnotations(input),
+    finish: input => store.finish(input),
+    delete: input => store.delete(input),
+    copyPgn: input => { clipboard.writeText(endgamePgn(get(input))); return true; },
+    exportPgn: input => {
+      const pgn = endgamePgn(get(input));
+      return save('Export endgame PGN', 'endgame.pgn', 'pgn', path => writeFileSync(path, pgn, { flag: 'wx' }));
+    },
+    backup: () => save('Back up Endgames', 'endgames-backup.sqlite3', 'sqlite3', path => store.backup(path)),
+  };
+  for (const [action, run] of Object.entries(actions)) {
+    ipcMain.handle('endgames:' + action, async (event, input) => {
+      if (!authorize(event)) throw Error('Endgames access denied.');
+      try { return await run(input); }
+      catch (error) {
+        if (error.code === 'EEXIST') throw Error('That file already exists. Choose a new filename.');
+        if (error.code) throw Error('Endgames storage operation failed. Check disk space and permissions, then retry.');
+        throw error;
+      }
+    });
+  }
+  return { close: () => store.close() };
+}

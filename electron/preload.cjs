@@ -63,3 +63,8 @@ contextBridge.exposeInMainWorld('chessEngine', Object.freeze({
     return () => ipcRenderer.removeListener('engine:update', listener);
   },
 }));
+
+contextBridge.exposeInMainWorld('endgames', Object.freeze(Object.fromEntries(
+  ['status', 'list', 'get', 'create', 'appendMove', 'setOpponent', 'setAnnotations', 'finish',
+    'delete', 'copyPgn', 'exportPgn', 'backup'].map(action => [action, input => ipcRenderer.invoke('endgames:' + action, input)]),
+)));
