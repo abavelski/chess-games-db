@@ -6,6 +6,7 @@ import type { DrawShape } from '@lichess-org/chessground/draw';
 import type { Key } from '@lichess-org/chessground/types';
 import { endgamePgn } from '../lib/endgames/pgn.mjs';
 import { appendMove, replayPosition } from './analysis.mjs';
+import { sameEndgameAnnotation } from './endgame-session.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
 import { emptyEndgameAnnotation, EndgameDiscardDialog, PromotionPicker, type EndgameLeaveGuard, type PromotionRole } from './EndgameControls';
 import { EnginePanel, EvaluationBar, readReviewPreferences } from './EnginePanel';
@@ -120,7 +121,7 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
     setError('');
     try {
       let latest = retry || reload ? await window.endgames.get({ id: saved.id }) : saved;
-      const alreadySaved = retry && JSON.stringify(latest.annotations[write.ply] ?? emptyEndgameAnnotation) === JSON.stringify(write.annotation);
+      const alreadySaved = retry && sameEndgameAnnotation(latest.annotations[write.ply], write.annotation);
       if (!alreadySaved && !reload) {
         if (latest.revision !== write.revision) throw Error('The attempt changed. Reload it to discard the pending edit.');
         latest = await window.endgames.setAnnotations({ id: latest.id, expectedRevision: write.revision, ply: write.ply, annotation: write.annotation });

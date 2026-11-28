@@ -6,6 +6,11 @@ const message = error => error instanceof Error ? error.message : String(error);
 const sameOpponent = (a, b) => a.engine === b.engine && a.rating === b.rating;
 const empty = { shapes: [], note: '', nags: [] };
 
+export function sameEndgameAnnotation(first = empty, second = empty) {
+  const contents = ({ note, nags, shapes }) => [note, nags, shapes.map(({ brush, orig, dest }) => [brush, orig, dest])];
+  return JSON.stringify(contents(first)) === JSON.stringify(contents(second));
+}
+
 export function createEndgameSession(initial, store, engines) {
   let state = { saved: initial, playing: false, thinking: false, busy: false, error: '', failedWrite: false, opponent: initial };
   let cancel, generation = 0, failed, queuedOpponent;
@@ -94,9 +99,20 @@ export function createEndgameSession(initial, store, engines) {
     setShapes: shapes => {
       const ply = state.saved.moves.length;
       const annotation = { ...(state.saved.annotations[ply] ?? empty), shapes };
-      mutate('setAnnotations', { ply, annotation }, saved => JSON.stringify(saved.annotations[ply] ?? empty) === JSON.stringify(annotation));
+      mutate('setAnnotations', { ply, annotation }, saved => sameEndgameAnnotation(saved.annotations[ply], annotation));
     },
-    finish: reason => mutate('finish', { reason }, saved => saved.state !== 'unfinished'),
+    finish: reason => {
+      const { humanColor, initialFen, moves } = state.saved;
+      const matches = saved => {
+        if (saved.moves.length !== moves.length) return false;
+        if (reason === 'abandon') return saved.state === 'abandoned';
+        if (reason === 'resign')
+          return saved.reason === 'resignation' && saved.result === (humanColor === 'white' ? '0-1' : '1-0');
+        const current = replayPosition(initialFen, moves.map(move => move.uci));
+        return saved.result === '1/2-1/2' && saved.reason === pieceGameOutcome(current).claim;
+      };
+      mutate('finish', { reason }, matches);
+    },
     retry: () => {
       if (failed) void write(failed, true);
       else { publish({ error: '' }); search(); }

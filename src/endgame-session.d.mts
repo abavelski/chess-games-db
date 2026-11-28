@@ -1,9 +1,11 @@
-import type { EndgameAttempt, EndgameOpponent, EndgameShape } from './endgame-types';
+import type { EndgameAnnotation, EndgameAttempt, EndgameOpponent, EndgameShape } from './endgame-types';
 
 interface SessionState {
   saved: EndgameAttempt; playing: boolean; thinking: boolean; busy: boolean;
   error: string; failedWrite: boolean; opponent: EndgameOpponent;
 }
+
+export function sameEndgameAnnotation(first?: EndgameAnnotation, second?: EndgameAnnotation): boolean;
 
 export function createEndgameSession(initial: EndgameAttempt, store: Window['endgames'], engines: Window['chessEngine']): {
   snapshot(): SessionState;

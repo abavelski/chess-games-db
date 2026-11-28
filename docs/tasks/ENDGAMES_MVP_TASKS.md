@@ -1,8 +1,9 @@
 # Endgames workspace — implementation tasks
 
-Status: **PLANNED (0/8 implementation tasks complete)**  
+Status: **COMPLETE (8/8 implementation tasks complete)**
+
 Repository baseline: [master @ d92a6a6f](https://github.com/abavelski/chess-games-db/commit/d92a6a6f8c179182383d640cb2fea0c13608a9a4).  
-This is the single source of truth for the Endgames MVP backlog, design and verification. This commit is documentation only.
+This is the single source of truth for the Endgames MVP backlog, design and verification.
 
 ## 1. Product contract
 
@@ -74,14 +75,14 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 | ID | Task | Depends on | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| EG-01 | Root setup, replay and outcome contract | — | DONE | EG-01 commit; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
-| EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | EG-02 commit; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
-| EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | EG-03 commit; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
-| EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | EG-04 commit; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
-| EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | DONE | EG-05 commit; 4 session controller tests, build, engine desktop smoke and Endgames desktop smoke passed; verified engine switching, per-ply provenance, markings and underpromotion. |
-| EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | DONE | EG-06 commit; build, Endgames review/export smoke, personal studies desktop smoke, Games desktop smoke and engine desktop smoke passed. |
-| EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | DONE | EG-07 commit; build, targeted storage/engine/controller tests, Endgames and Personal Studies desktop smoke, and VITE_HIDE_MENU=endgames build/smoke passed. Verified reload, hidden input/play, minimum dimensions and archive/studies isolation. |
-| EG-08 | End-to-end release verification | EG-01–07 | TODO | — |
+| EG-01 | Root setup, replay and outcome contract | — | DONE | `571505d`; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
+| EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | `78b3670`; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
+| EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | `f1d61c5`; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
+| EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | `df664f5`; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
+| EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | DONE | `a1b7b42`; 4 session controller tests, build, engine desktop smoke and Endgames desktop smoke passed; verified engine switching, per-ply provenance, markings and underpromotion. |
+| EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | DONE | `036a52c`; build, Endgames review/export smoke, personal studies desktop smoke, Games desktop smoke and engine desktop smoke passed. |
+| EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | DONE | `ee305ea`; build, targeted storage/engine/controller tests, Endgames and Personal Studies desktop smoke, and VITE_HIDE_MENU=endgames build/smoke passed. Verified reload, hidden input/play, minimum dimensions and archive/studies isolation. |
+| EG-08 | End-to-end release verification | EG-01–07 | DONE | EG-08 commit; all release gates and the guided Windows executable walkthrough passed. See Release verification. |
 
 ### EG-01 — Root setup, replay and outcome contract
 
@@ -157,7 +158,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-08 — Release verification and handoff
 
-**Status: TODO.** No new feature scope.
+**Status: DONE.** No new feature scope.
 
 - Register tests/endgames-desktop-smoke.mjs (or focused split suites) in package.json test:desktop, matching tests/fixtures/desktop-test.mjs and scripts/start-electron.mjs conventions. Add new *.test.mjs and *.check.mjs to existing glob suites. Fake engines only in CI; position-aware UCI fixture must return legal moves from arbitrary FEN. Use temporary userData and no real DB/checkpoints.
 - Run npm test (includes test:archive), npm run build, npm run test:desktop; verify packaging via npm run dist:dir and appropriate packaged smoke if environment supports. Record platform, commands, exit codes and any limitations here. Optional manual real-engine checks with configured Stockfish and Maia (npm run engines:verify, npm run test:engines:local as appropriate); no real-engine requirement for CI. Do not claim manual tests run if unavailable.
@@ -166,6 +167,32 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 **Acceptance:** all required automated gates pass, manual checklist recorded, no outstanding critical blockers; update overall status and all individual tasks/evidence.
 
+### Release verification
+
+Windows 10 x64 (10.0.19045), Node.js 22.17.0, Electron 38.8.6.
+
+| Command | Result |
+| --- | --- |
+| `npm.cmd test` | Exit 0. 182 JavaScript tests and 103 archive tests passed. Five archive symlink cases skipped because Windows symlink privileges were unavailable. |
+| `npm.cmd run build` | Exit 0. TypeScript and Vite passed. |
+| `npm.cmd run test:desktop` | Exit 0. All 15 Electron smoke suites passed with disposable profiles and fake engines, including Kindle and Endgames. |
+| `npm.cmd run dist:dir -- --win --x64` | Exit 0. Unpacked Windows x64 application built. |
+| `node scripts/start-electron.mjs tests/packaged-desktop-smoke.mjs` | Exit 0. Shipped ASAR started and saved a terminal Endgames attempt without an archive. |
+
+Guided walkthrough of the unpacked executable in a disposable profile using DevTools and the native Windows save dialog:
+
+- Started without an archive. Composed a position from the empty board with the piece palette. Created a separate Black-to-move attempt by pasting six-field FEN and playing White.
+- Started Maia at 1500, changed it to 2200 while thinking, then switched to Stockfish on the same ply. Only Stockfish's reply committed. Switched back to Maia, played a legal human move, and verified a real Maia 2200 reply with all three plies and their provenance saved.
+- Quit and relaunched. Reviewed the saved root and each ply. Drew an arrow and a square mark and saved a note. Checked the evaluation bar, board resize and flip, real Stockfish lines, and real Maia probabilities. Explored a candidate, returned to the played line, and compared the saved moves before and after.
+- Copied PGN, resumed from the saved tail, played again from the same root, and confirmed deletion of the new attempt. Saved a checkmated root for analysis and underpromoted to a knight in a separate attempt. Saved a backup through the native Windows dialog and verified the SQLite integrity check and stored counts. Opened Games, Openings, My Studies, and Maia while Endgames remained available.
+- Desktop fixtures also verified PGN export, annotation persistence, close and reload guards, hidden pane isolation, and archive and My Studies preservation. Release verification caught a false archive alias report on Windows. Opening publication now compares exact file IDs to avoid NTFS rounding.
+
+### Implemented conventions
+
+- The root keeps coherent en passant targets even when no capture is legal, and keeps the imported counters. Castling rights must match the standard king and rook squares. Moves use chessops king-to-rook UCI internally and standard UCI at the Stockfish boundary. Repetition compares legal en passant rights and starts at the saved root.
+- Review uses `reviewPgn` and `ReviewMoves` for the recorded score and the same Chessground component as setup and play for the board. Exports include move-by-move Stockfish or Maia provenance comments, CAL/CSL, NAGs, and the app's lossless brace-escaping convention for notes.
+- Endgames uses the existing local engine configuration file and does not require an archive, opening library, tablebase, or local HTTP listener.
+
 ## 4. Explicit non-goals and decisions to revisit
 
-No Syzygy/Lichess tablebases, curated endgame curriculum, puzzle scoring, cloud sync, external imports/automatic archive extraction, engine Elo calibration for Stockfish, timed games, automated mistake grading or persistent review variations in MVP. These can build on the saved-root/history contract later. No need to generalize Personal Studies custom-FEN support now; revisit only if user asks for unified study collections. Maia's modeled rating is not a guarantee of endgame strength. If user meant automatic error markers rather than arrows, confirm desired grading/thresholds before that follow-up. All implementation tasks are unstarted; no runtime code or tests changed by this plan.
+No Syzygy/Lichess tablebases, curated endgame curriculum, puzzle scoring, cloud sync, external imports/automatic archive extraction, engine Elo calibration for Stockfish, timed games, automated mistake grading or persistent review variations in MVP. These can build on the saved-root/history contract later. No need to generalize Personal Studies custom-FEN support now; revisit only if user asks for unified study collections. Maia's modeled rating is not a guarantee of endgame strength. If user meant automatic error markers rather than arrows, confirm desired grading/thresholds before that follow-up.

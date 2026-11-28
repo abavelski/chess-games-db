@@ -16,6 +16,12 @@ function harness({ humanColor = 'white', engine = 'stockfish', initialFen = fen 
       saved = { ...saved, moves: [...saved.moves, move], revision: saved.revision + 1 };
       return saved;
     },
+    setAnnotations: async ({ ply, annotation, expectedRevision }) => {
+      assert.equal(expectedRevision, saved.revision);
+      const { note, nags, shapes } = annotation;
+      saved = { ...saved, annotations: { ...saved.annotations, [ply]: { note, nags, shapes } }, revision: saved.revision + 1 };
+      return saved;
+    },
     setOpponent: async value => {
       assert.equal(value.expectedRevision, saved.revision);
       saved = { ...saved, engine: value.engine, rating: value.rating, revision: saved.revision + 1 };
@@ -115,4 +121,18 @@ test('failed engine response retries the same position and a terminal root issue
   const terminal = harness({initialFen:'4k3/8/8/8/8/8/8/4K3 b - - 0 1'});
   terminal.session.resume();
   assert.equal(terminal.requests.length, 0);
+});
+
+test('annotation recovery compares saved content regardless of IPC field order', async () => {
+  const { store, session } = harness({ humanColor: 'black' });
+  const write = store.setAnnotations;
+  store.setAnnotations = async value => { await write(value); throw Error('Lost acknowledgement'); };
+  session.resume();
+  session.setShapes([{ brush: 'green', orig: 'd4' }]);
+  await immediate();
+  assert.equal(session.snapshot().failedWrite, true);
+  session.retry();
+  await immediate();
+  assert.equal(session.snapshot().failedWrite, false);
+  assert.equal(session.snapshot().saved.revision, 2);
 });

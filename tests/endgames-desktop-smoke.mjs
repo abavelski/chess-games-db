@@ -107,12 +107,13 @@ async function smoke() {
     })()`);
     assert.equal(await run('endgames.list({}).then(page => page.total)'), 1);
     window.focus();
-    const squareClick = async (file, rank, button = 'left') => {
-      const point = await run(`(() => {
+    const boardPoint = (file, rank) => run(`(() => {
         const board = eg().querySelector('cg-board').getBoundingClientRect();
         return { x: Math.round(board.left + (${file} + 0.5) * board.width / 8),
           y: Math.round(board.top + (8 - ${rank} + 0.5) * board.height / 8) };
       })()`);
+    const squareClick = async (file, rank, button = 'left') => {
+      const point = await boardPoint(file, rank);
       window.webContents.sendInputEvent({ type: 'mouseDown', button, clickCount: 1, ...point });
       await new Promise(resolve => setTimeout(resolve, 45));
       window.webContents.sendInputEvent({ type: 'mouseUp', button, clickCount: 1, ...point });
@@ -147,8 +148,14 @@ async function smoke() {
       egSet('Maia strength', '2100');
       await waitEndgames(async () => (await mixed()).rating === 2100);
     })()`);
+    const arrowStart = await boardPoint(0, 1), arrowEnd = await boardPoint(0, 2);
+    window.webContents.sendInputEvent({ type: 'mouseDown', button: 'right', clickCount: 1, ...arrowStart });
+    window.webContents.sendInputEvent({ type: 'mouseMove', button: 'right', modifiers: ['rightButtonDown'], ...arrowEnd });
+    await new Promise(resolve => setTimeout(resolve, 75));
+    window.webContents.sendInputEvent({ type: 'mouseUp', button: 'right', clickCount: 1, ...arrowEnd });
+    await run(`waitEndgames(async () => (await mixed()).annotations[1]?.shapes.some(shape => shape.orig === 'a1' && shape.dest === 'a2'))`);
     await squareClick(0, 1, 'right');
-    await run(`waitEndgames(async () => (await mixed()).annotations[1]?.shapes.length === 1)`);
+    await run(`waitEndgames(async () => (await mixed()).annotations[1]?.shapes.length === 2)`);
     await squareClick(0, 1);
     await squareClick(0, 2);
     await run(`waitEndgames(async () => (await mixed()).moves.length === 3)`);

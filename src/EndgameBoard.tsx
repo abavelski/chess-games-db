@@ -91,7 +91,7 @@ export function EndgameBoard(props: Props) {
       drawable: { enabled: active && !!onShapes, visible: true },
     });
   }, [fen, orientation, active, current, free, !!onMove, !!onShapes]);
-  useLayoutEffect(() => { ground.current?.setShapes((shapes ?? []) as DrawShape[]); }, [shapes, fen]);
+  useLayoutEffect(() => { ground.current?.setShapes((shapes ?? []) as DrawShape[]); }, [shapes, fen, current]);
   useLayoutEffect(() => { ground.current?.setAutoShapes(autoShapes ?? []); }, [autoShapes]);
 
   function keyboardMove(event: KeyboardEvent<HTMLDivElement>) {

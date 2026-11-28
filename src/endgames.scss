@@ -65,6 +65,7 @@
   .endgame-board-surface { position: relative; min-width: 0; flex: 1; }
   .board-resize-handle { padding: 0; }
   .endgame-review-details { max-height: 100%; overflow: auto; padding: .2rem .35rem; }
+  .endgame-review-details .review-analysis { max-height: none; overflow: visible; }
   .endgame-transcript { max-height: 13rem; min-height: 2rem; overflow: auto; }
   .review-moves { padding: .2rem; }
 }

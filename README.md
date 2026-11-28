@@ -16,6 +16,14 @@ ChessBase critical-position tags appear as small colored diamonds beside moves: 
 
 See [local engine installation](docs/tasks/local-engine-review/SETUP.md), [implementation tasks](docs/tasks/local-engine-review/README.md), and [verification results](docs/tasks/local-engine-review/VERIFICATION.md). Engines default off when opening a review. Display preferences, line count, and human rating are remembered locally.
 
+## Endgames workspace
+
+Open **Endgames → New position** to paste a six-field FEN or compose a position with the piece palette. Choose the side to move and the side you want to play, then start against your configured Stockfish or Maia. You can change the opponent and Maia strength during play. Each committed move is saved immediately.
+
+Saved attempts open in analysis from the starting position. Use **Resume** to continue an unfinished attempt or **Play again** to create a separate attempt from the same root. Analysis supports temporary lines, engine suggestions, arrows, square marks, notes, and mistake glyphs. Copy or export a PGN from analysis, or back up the entire collection from the attempts list.
+
+Endgames works offline and stores attempts in `endgames.sqlite3` under the app's user data folder. Review, setup, and export work without an archive or configured engines. Live practice uses the [existing local engine configuration](docs/tasks/local-engine-review/SETUP.md).
+
 ## Run the desktop app
 
 Prerequisites: **Node.js 22+**, npm, and (if developing on Linux) the system dependencies required by Electron. Native SQLite bindings are rebuilt for Electron automatically during installation.
@@ -41,7 +49,7 @@ npm run test:desktop # full offline Electron regression suite (requires a graphi
 npm run benchmark:positions -- --games 240 --samples 80 # disposable fixture only
 ```
 
-Development and default builds show all four top-menu entries. To hide **My Studies** or **Maia** in a build, set `VITE_HIDE_MENU` to `studies`, `maia`, or `studies,maia`. This setting only affects the top menu. It also applies when building with `npm run dist:dir` or `npm run dist`.
+Development and default builds show all five top-menu entries. To hide **My Studies**, **Maia**, or **Endgames** in a build, set `VITE_HIDE_MENU` to a comma-separated list of `studies`, `maia`, and `endgames`. This setting only affects the top menu. It also applies when building with `npm run dist:dir` or `npm run dist`.
 
 ```powershell
 $env:VITE_HIDE_MENU = 'studies,maia'

@@ -55,7 +55,7 @@ async function smoke() {
       window.kindleWait=async fn=>{const end=Date.now()+6000;while(!fn()){if(Date.now()>end)throw Error('Kindle UI timeout: '+fn);await new Promise(r=>setTimeout(r,25));}};
       window.kindleButton=text=>[...document.querySelectorAll('main[aria-label="Maia"] button')].find(b=>b.textContent===text);
       const tabs=[...document.querySelectorAll('[aria-label="Workspaces"] button')];
-      if(tabs.map(b=>b.textContent).join('|')!=='Games|Openings|My Studies|Maia')throw Error('Workspace tab order');
+      if(tabs.map(b=>b.textContent).join('|')!=='Games|Openings|My Studies|Maia|Endgames')throw Error('Workspace tab order');
       tabs[3].click();
       await kindleWait(()=>document.querySelector('main[aria-label="Maia"]')?.textContent.includes('Listener: stopped'));
       if(!document.querySelector('main[aria-label="Maia"]').textContent.includes('Never')&&!document.querySelector('main[aria-label="Maia"]').textContent.includes('No current game'))throw Error('Initial game status');
