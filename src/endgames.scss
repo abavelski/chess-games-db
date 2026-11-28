@@ -44,6 +44,9 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
   .endgame-help { color: #56685c; font-size: 12px; line-height: 1.5; margin: 8px 0 0; }
   .endgame-fields .endgame-recovery { display: grid; }
   .endgame-recovery p { margin: 0; }
+  .endgame-screenshot { display: grid; gap: 8px; border-top: 1px solid #e7e2d8; padding-top: 10px; }
+  .endgame-screenshot-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .endgame-screenshot-preview { display: block; width: min(100%, 240px); max-height: 180px; object-fit: contain; object-position: left center; border: 1px solid #d9dfd1; border-radius: 5px; background: #f6f3ec; }
 
   .endgame-palette { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; width: min(100%, 300px); }
   .endgame-palette .secondary-button { height: 38px; min-width: 0; padding: 2px; }

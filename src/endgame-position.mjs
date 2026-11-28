@@ -10,6 +10,15 @@ export const EXAMPLE_ENDGAME_FEN = '8/8/8/3k4/8/3K4/4P3/8 w - - 0 1';
 const rightsSquares = { K: [4, 7], Q: [4, 0], k: [60, 63], q: [60, 56] };
 const invalid = (kind, error) => ({ kind, error });
 
+export function screenshotFen(placement, turn) {
+  if (typeof placement !== 'string' || !/^[wb]$/.test(turn)) throw new Error('Invalid screenshot position.');
+  const ranks = placement.split('/');
+  if (ranks.length !== 8 || ranks.some(rank => !/^[prnbqkPRNBQK1-8]+$/.test(rank) ||
+    [...rank].reduce((sum, square) => sum + (Number(square) || 1), 0) !== 8))
+    throw new Error('Invalid screenshot position.');
+  return `${placement} ${turn} - - 0 1`;
+}
+
 export function validateEndgameFen(input) {
   if (typeof input !== 'string' || input.length > 256) return invalid('syntax', 'Enter a six-field FEN of at most 256 characters.');
   const fields = input.trim().split(/\s+/);

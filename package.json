@@ -22,7 +22,7 @@
     "positions": "node scripts/run-archive-tool.mjs scripts/positions.mjs",
     "benchmark:positions": "node scripts/run-archive-tool.mjs scripts/benchmark-positions.mjs",
     "benchmark:position-variations": "node scripts/run-archive-tool.mjs scripts/benchmark-position-variations.mjs",
-    "test:desktop": "npm run build && node scripts/start-electron.mjs tests/desktop-smoke.mjs && node scripts/start-electron.mjs tests/openings-desktop-smoke.mjs && node scripts/start-electron.mjs tests/engine-desktop-smoke.mjs && node scripts/start-electron.mjs tests/piece-mode-desktop-smoke.mjs && node scripts/start-electron.mjs tests/critical-positions-desktop-smoke.mjs && node scripts/start-electron.mjs tests/favourites-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-edit-desktop-smoke.mjs && node scripts/start-electron.mjs tests/position-search-desktop-smoke.mjs && node scripts/start-electron.mjs tests/position-review-search-desktop-smoke.mjs && node scripts/start-electron.mjs tests/unified-import-desktop-smoke.mjs && node scripts/start-electron.mjs tests/opening-workspace-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-studies-desktop-smoke.mjs && node scripts/start-electron.mjs tests/kindle-play-desktop-smoke.mjs && node scripts/start-electron.mjs tests/endgames-desktop-smoke.mjs",
+    "test:desktop": "npm run build && node scripts/start-electron.mjs tests/desktop-smoke.mjs && node scripts/start-electron.mjs tests/openings-desktop-smoke.mjs && node scripts/start-electron.mjs tests/engine-desktop-smoke.mjs && node scripts/start-electron.mjs tests/piece-mode-desktop-smoke.mjs && node scripts/start-electron.mjs tests/critical-positions-desktop-smoke.mjs && node scripts/start-electron.mjs tests/favourites-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-edit-desktop-smoke.mjs && node scripts/start-electron.mjs tests/position-search-desktop-smoke.mjs && node scripts/start-electron.mjs tests/position-review-search-desktop-smoke.mjs && node scripts/start-electron.mjs tests/unified-import-desktop-smoke.mjs && node scripts/start-electron.mjs tests/opening-workspace-desktop-smoke.mjs && node scripts/start-electron.mjs tests/personal-studies-desktop-smoke.mjs && node scripts/start-electron.mjs tests/kindle-play-desktop-smoke.mjs && node scripts/start-electron.mjs tests/endgames-desktop-smoke.mjs && node scripts/start-electron.mjs tests/endgames-screenshot-desktop-smoke.mjs",
     "postinstall": "electron-builder install-app-deps",
     "engines:verify": "node scripts/verify-local-engines.mjs",
     "test:engines:local": "npm run build && node scripts/start-electron.mjs tests/real-engine-desktop.mjs",
@@ -32,10 +32,12 @@
   "dependencies": {
     "@lichess-org/chessground": "10.4.2",
     "@lichess-org/pgn-viewer": "^2.6.4",
+    "@scoriiu/fenshot": "0.1.6",
     "better-sqlite3": "^12.4.1",
     "chessops": "^0.15.1",
     "fzstd": "^0.1.1",
     "lucide-react": "^0.468.0",
+    "onnxruntime-web": "1.26.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

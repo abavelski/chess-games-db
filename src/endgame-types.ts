@@ -21,6 +21,7 @@ interface Target { id: string }
 interface Version extends Target { expectedRevision: number }
 interface EndgamesAPI {
   status(): Promise<{ schemaVersion: number }>;
+  readClipboardImage(): Promise<Uint8Array | null>;
   list(input: { offset?: number; limit?: number }): Promise<{ rows: EndgameSummary[]; offset: number; limit: number; total: number }>;
   get(input: Target): Promise<EndgameAttempt>;
   create(input: EndgameDraft): Promise<EndgameAttempt>;

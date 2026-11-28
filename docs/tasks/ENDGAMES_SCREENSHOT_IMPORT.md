@@ -1,6 +1,6 @@
 # EG-09 — Paste screenshot into Endgames setup
 
-Status: **TODO** (implementation not started)  
+Status: **READY_FOR_REVIEW** (automated implementation and verification complete; manual platform checklist outstanding)
 Depends on: EG-01–EG-08, already complete.  
 Reviewed baseline: [master @ 019499c](https://github.com/abavelski/chess-games-db/commit/019499cfcd1328029741c25d9dbb1d9d8b4916d3).  
 Related: [Endgames MVP](ENDGAMES_MVP_TASKS.md). This is an independent post-MVP task; do not reopen completed MVP tasks.
@@ -38,7 +38,7 @@ Use the open-source browser recognition library **@scoriiu/fenshot** (MIT), with
 
 ### Step A — Add the recognizer and local assets
 
-**Status: TODO**
+**Status: DONE**
 
 Upstream sources: [package README / API](https://github.com/scoriiu/fenshot/tree/main/packages/fenshot), [package manifest](https://github.com/scoriiu/fenshot/blob/main/packages/fenshot/package.json), [recognizer source](https://github.com/scoriiu/fenshot/blob/main/packages/fenshot/src/recognize.ts), [orientation source](https://github.com/scoriiu/fenshot/blob/main/packages/fenshot/src/fen.ts).
 
@@ -68,7 +68,7 @@ Important: packaged Electron uses file:// and index.html has restrictive CSP. Te
 
 ### Step B — Clipboard transport
 
-**Status: TODO**
+**Status: DONE**
 
 Add `readClipboardImage(): Promise<Uint8Array | null>` on window.endgames in endgame-types.ts and preload action allowlist. Implement it in existing electron/endgames.mjs registerEndgames actions using clipboard.readImage(), isEmpty(), getSize(), toPNG(). It must use current authorize guard, not call store.open(), not read clipboard text/paths or write to disk.
 
@@ -78,7 +78,7 @@ Add `readClipboardImage(): Promise<Uint8Array | null>` on window.endgames in end
 
 ### Step C — Recognized placement → existing editor
 
-**Status: TODO**
+**Status: DONE**
 
 Add a tiny pure helper to endgame-position.mjs (+ its .d.mts), e.g. `screenshotFen(placement, turn)`. Validate only the *syntactic* placement: eight ranks expanding to eight squares using standard piece symbols and 1–8; reject malformed output; turn w/b. Compose `placement + ' ' + turn + ' - - 0 1'`. Use existing validateEndgameFen for start eligibility; do NOT require legal position to display a scan, and do NOT use fenshot placementToFen (it infers castling). Add helper tests to tests/endgame-position.test.mjs or new tests/endgame-screenshot.test.mjs.
 
@@ -90,7 +90,7 @@ In EndgameSetup:
 
 ### Step D — Tests and release verification
 
-**Status: TODO**
+**Status: READY_FOR_REVIEW**
 
 1. Unit tests (node test runner; no DOM needed for pure helper): valid and malformed placement, Black turn, default metadata even for home-square kings/rooks, missing king still displayable and Start invalid, rotation of asymmetric placement (including pawnless case), no color swapping. Use `8/8/8/3k4/8/3K4/4P3/8` as known asymmetric fixture.
 2. Extend tests/endgames-ipc.check.mjs: fake NativeImage clipboard read empty, valid bytes, oversize dimensions/bytes, unauthorized sender. Verify no DB created by read action. Existing PGN export assertions remain. Fake only IPC boundary, not entire feature.
@@ -100,10 +100,10 @@ In EndgameSetup:
 
 ## 3. Definition of done / agent instructions
 
-- [ ] A: Pinned, licensed local recognizer and assets work in built Electron.
-- [ ] B: Authorized bounded clipboard image read plus scoped image paste; no storage or text-paste regression.
-- [ ] C: Recognized position on existing editable board, orientation correction, neutral history fields, warnings, cancel/stale guards; no automatic save/start.
-- [ ] D: Tests pass, actual fixture recognized offline, packaging verified or limitation explicitly recorded.
+- [x] A: Pinned, licensed local recognizer and assets work in built Electron.
+- [x] B: Authorized bounded clipboard image read plus scoped image paste; no storage or text-paste regression.
+- [x] C: Recognized position on existing editable board, orientation correction, neutral history fields, warnings, cancel/stale guards; no automatic save/start.
+- [ ] D: Tests pass and actual fixture/packaging are verified; manual platform checklist remains for review.
 
 Keep this one task small. Do not rewrite Endgames MVP, implement screenshot capture, add camera/file upload/drag-drop, build a crop UI, train a model, add automatic move-history recognition, or add screenshot OCR elsewhere. If the board is not recognized tell user to crop to a full straight 2D board; manual/FEN workflow is always available. Prefer Fenshot; only propose a replacement if the pinned library is demonstrably incompatible, document why before introducing another dependency.
 
@@ -111,9 +111,9 @@ Start by marking task and Step A IN_PROGRESS. Update each step status to DONE on
 
 ### Evidence (fill in during implementation)
 
-- Dependencies / versions:
-- Asset locations / CSP changes:
-- Test commands, results and actual fixture FEN:
-- Packaged offline verification (OS):
-- Manual verification / outstanding limitations:
-- Implementation commit(s):
+- Dependencies / versions: `npm view @scoriiu/fenshot@0.1.6 version` → `0.1.6`; `npm view onnxruntime-web@1.26.0 version` → `1.26.0`; installed exact versions in `package.json` and `package-lock.json`. Redistribution notices are in `public/licenses/fenshot-MIT.txt` and `public/licenses/onnxruntime-web-MIT.txt`.
+- Asset locations / CSP changes: `src/endgame-screenshot.ts` uses Vite `?url` imports for the local model and matching ONNX Runtime WASM pair. `npm run build` emitted `dist/assets/chess-tiles-v2-Dyx0_xzq.onnx`, `dist/assets/ort-wasm-simd-threaded-Blof5Tg3.mjs` and `dist/assets/ort-wasm-simd-threaded-CDsxkEtH.wasm`; hashes match the pinned `node_modules` sources byte-for-byte. Production CSP adds only `'wasm-unsafe-eval'` to `script-src` and `blob:` to `img-src` for the bounded preview.
+- Test commands, results and actual fixture FEN: `npm test` passed (184 unit tests; 103 archive checks, 5 expected skips); `npm run build` passed; `node scripts/start-electron.mjs tests/endgames-desktop-smoke.mjs` passed; `node scripts/start-electron.mjs tests/endgames-screenshot-desktop-smoke.mjs` passed; `npm run test:desktop` passed. The deterministic local fixture is `tests/fixtures/endgame-screenshot.png`, with expected placement `8/8/8/3k4/8/3K4/4P3/8` and imported FEN `8/8/8/3k4/8/3K4/4P3/8 w - - 0 1`. The smoke covers native clipboard read, image paste event, text FEN paste, orientation override, view-only flip, manual correction, no-image preservation, reset/cancel stale-result protection, and persistence.
+- Packaged offline verification (OS): On Windows 10.0.19045, `npm run dist:dir` completed and produced `release/win-unpacked`. `node scripts/start-electron.mjs tests/endgames-screenshot-desktop-smoke.mjs --packaged` loaded `resources/app.asar` via `file://` and recognized the fixture offline with no renderer/preload model, WASM or CSP errors; the packaged `Annotated Games Explorer.exe` was present. The harness exercises packaged ASAR resources using the Electron test host, not a separately launched installer executable.
+- Manual verification / outstanding limitations: Automated native clipboard coverage uses `clipboard.writeImage(nativeImage.createFromPath(...))` and a real Electron paste event. Human review remains for Windows Snipping Tool and macOS screenshot-to-clipboard, book/Lichess/Chess.com samples, flipped/pawnless screenshots on the intended target platforms, and the final offline packaged-app checklist. No screenshot data is logged, uploaded or stored.
+- Implementation commit(s): recorded in the final handoff after commit.

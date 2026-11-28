@@ -6,6 +6,17 @@ import { endgamePgn } from '../lib/endgames/pgn.mjs';
 
 export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, authorize }) {
   const store = new EndgamesStore(join(app.getPath('userData'), 'endgames.sqlite3'));
+  const readClipboardImage = () => {
+    const image = clipboard.readImage();
+    if (image.isEmpty()) return null;
+    const { width, height } = image.getSize();
+    if (width > 4096 || height > 4096 || width * height > 16 * 1024 * 1024)
+      throw Error('Screenshot is too large. Copy a smaller crop (maximum 4096×4096 and 16 megapixels).');
+    const png = image.toPNG();
+    if (png.length > 16 * 1024 * 1024)
+      throw Error('Screenshot data is too large. Copy a smaller crop (maximum 16 MiB).');
+    return png.length ? Uint8Array.from(png) : null;
+  };
   const get = request => { requestFields(request, ['id']); return store.get(request.id); };
   const save = async (title, defaultPath, extension, write) => {
     const answer = await dialog.showSaveDialog(getWindow(), { title, defaultPath, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
@@ -15,6 +26,7 @@ export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, a
   };
   const actions = {
     status: () => { store.open(); return { schemaVersion: 1 }; },
+    readClipboardImage,
     list: input => store.list(input),
     get,
     create: input => store.create(input),

@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('chessEngine', Object.freeze({
 
 contextBridge.exposeInMainWorld('endgames', Object.freeze(Object.fromEntries(
   ['status', 'list', 'get', 'create', 'appendMove', 'setOpponent', 'setAnnotations', 'finish',
-    'delete', 'copyPgn', 'exportPgn', 'backup'].map(action => [action, input => ipcRenderer.invoke('endgames:' + action, input)]),
+    'readClipboardImage', 'delete', 'copyPgn', 'exportPgn', 'backup'].map(action => [action, input => ipcRenderer.invoke('endgames:' + action, input)]),
 )));
 
 contextBridge.exposeInMainWorld('desktopLifecycle', Object.freeze({

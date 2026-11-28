@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendEndgameMove, editEndgameBoard, validateEndgameFen } from '../src/endgame-position.mjs';
+import { appendEndgameMove, editEndgameBoard, screenshotFen, validateEndgameFen } from '../src/endgame-position.mjs';
+import { flipPlacement } from '../node_modules/@scoriiu/fenshot/dist/fen.js';
 import { pieceGameOutcome } from '../src/piece-game.mjs';
 
 const root = '4k3/8/8/8/8/8/8/R3K2R b KQ - 97 42';
@@ -9,6 +10,27 @@ const current = fen => {
   assert.equal(parsed.kind, 'valid', parsed.error);
   return parsed.current;
 };
+
+test('compose screenshot placement with neutral history and keep incomplete boards displayable', () => {
+  const placement = '8/8/8/3k4/8/3K4/4P3/8';
+  assert.equal(screenshotFen(placement, 'b'), placement + ' b - - 0 1');
+  assert.equal(screenshotFen('r3k2r/8/8/8/8/8/8/R3K2R', 'w'), 'r3k2r/8/8/8/8/8/8/R3K2R w - - 0 1');
+  const incomplete = screenshotFen('4k3/8/8/8/8/8/8/8', 'w');
+  assert.equal(validateEndgameFen(incomplete).kind, 'position');
+  for (const malformed of [
+    '8/8/8/8/8/8/8',
+    '9/8/8/8/8/8/8/8',
+    '8/8/8/8/8/8/8/7X',
+    '8/8/8/8/8/8/8/7',
+    '8/8/8/8/8/8/8/8 w',
+  ]) assert.throws(() => screenshotFen(malformed, 'w'), /Invalid screenshot position/);
+  assert.throws(() => screenshotFen(placement, 'x'), /Invalid screenshot position/);
+});
+
+test('rotate screenshot placements without swapping colors, including pawnless positions', () => {
+  assert.equal(flipPlacement('8/8/8/3k4/8/3K4/4P3/8'), '8/3P4/4K3/8/4k3/8/8/8');
+  assert.equal(flipPlacement('4k3/8/8/8/8/8/8/4K3'), '3K4/8/8/8/8/8/8/3k4');
+});
 
 test('validate standard setup and preserve root counters and coherent en passant', () => {
   assert.equal(current(root).initialFen, root);

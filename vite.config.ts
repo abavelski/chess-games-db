@@ -10,7 +10,7 @@ export default defineConfig(({ command }) => ({
         // React Refresh injects a small inline preamble during development.
         // Keep the stricter CSP in packaged production builds.
         return command === 'serve'
-          ? html.replace("script-src 'self';", "script-src 'self' 'unsafe-inline';")
+          ? html.replace("script-src 'self' 'wasm-unsafe-eval';", "script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline';")
           : html;
       },
     },
