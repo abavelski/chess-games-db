@@ -74,7 +74,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 | ID | Task | Depends on | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| EG-01 | Root setup, replay and outcome contract | — | TODO | — |
+| EG-01 | Root setup, replay and outcome contract | — | DONE | EG-01 commit; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
 | EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | TODO | — |
 | EG-03 | Safe shared engine move/cancellation contract | EG-01 | TODO | — |
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | TODO | — |
@@ -85,7 +85,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-01 — Root setup, replay and outcome contract
 
-**Status: TODO.** Proposed modules src/endgame-position.mjs (+ .d.mts) and reusable functions in analysis.mjs / piece-game.mjs.
+**Status: DONE.** Proposed modules src/endgame-position.mjs (+ .d.mts) and reusable functions in analysis.mjs / piece-game.mjs.
 
 - Create a pure immutable draft setup model (piece placement, turn, castling, EP and counters); allow temporarily illegal boards in setup only. Validate six fields, standard chess, one king each, no adjacent kings, back-rank pawns, invalid check/side, castling/EP coherence and integer counters; distinguish syntax error, impossible setup, legal terminal. Normalize consistently with chessops; if chessops normalizes EP or castling explicitly document/confirm behavior, don't silently reset meaningful fields. Manual changes clear stale EP and castling rights when appropriate; preserve imported counters unless user changes/reset them. Never use a four-field search hash as the game root.
 - Reuse replayPosition/appendMove and pieceGameResult, extract machine-readable terminal and claim outcome while preserving existing Piece Mode text/behavior. Derive result from legal replay, prioritize checkmate, handle stalemate, insufficient material, fivefold and 75-move automatic draws; explicit threefold/50-move claims at current position (prospective claims out of scope), resignation, abandoned practice. Root history starts at root, so no pre-FEN repetitions can be inferred. Reject moves after termination; support arbitrary root with Black to move and non-1 fullmove number.

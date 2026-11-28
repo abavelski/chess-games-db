@@ -39,12 +39,12 @@ export function chooseMaiaMove(current, candidates, random = Math.random) {
   return replayPosition(current.initialFen, [...current.moves, move]);
 }
 
-export function pieceGameResult(current) {
+export function pieceGameOutcome(current) {
   const position = current.position;
-  if (position.isCheckmate()) return { ended: true, text: `Checkmate — ${current.turn === 'white' ? 'Black' : 'White'} wins.`, claim: null };
-  if (position.isStalemate()) return { ended: true, text: 'Draw — stalemate.', claim: null };
-  if (position.isInsufficientMaterial()) return { ended: true, text: 'Draw — insufficient material.', claim: null };
-  if (position.halfmoves >= 150) return { ended: true, text: 'Draw — 75-move rule.', claim: null };
+  if (position.isCheckmate()) return { result: current.turn === 'white' ? '0-1' : '1-0', reason: 'checkmate', claim: null };
+  if (position.isStalemate()) return { result: '1/2-1/2', reason: 'stalemate', claim: null };
+  if (position.isInsufficientMaterial()) return { result: '1/2-1/2', reason: 'insufficient material', claim: null };
+  if (position.halfmoves >= 150) return { result: '1/2-1/2', reason: '75-move rule', claim: null };
   const repeated = new Map();
   const replay = Chess.fromSetup(parseFen(current.initialFen).unwrap()).unwrap();
   const count = () => {
@@ -54,7 +54,15 @@ export function pieceGameResult(current) {
   };
   let repetitions = count();
   for (const uci of current.moves) { replay.play(parseUci(uci)); repetitions = count(); }
-  if (repetitions >= 5) return { ended: true, text: 'Draw — fivefold repetition.', claim: null };
-  return { ended: false, text: `${current.turn === 'white' ? 'White' : 'Black'} to move${position.isCheck() ? ' — check' : ''}.`,
-    claim: repetitions >= 3 ? 'threefold repetition' : position.halfmoves >= 100 ? '50-move rule' : null };
+  if (repetitions >= 5) return { result: '1/2-1/2', reason: 'fivefold repetition', claim: null };
+  return { result: '*', reason: null, claim: repetitions >= 3 ? 'threefold repetition' : position.halfmoves >= 100 ? '50-move rule' : null };
+}
+
+export function pieceGameResult(current) {
+  const { result, reason, claim } = pieceGameOutcome(current);
+  const white = current.turn === 'white';
+  const text = reason === 'checkmate' ? `Checkmate — ${white ? 'Black' : 'White'} wins.`
+    : reason ? `Draw — ${reason}.`
+    : `${white ? 'White' : 'Black'} to move${current.position.isCheck() ? ' — check' : ''}.`;
+  return { ended: result !== '*', text, claim };
 }
