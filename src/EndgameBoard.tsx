@@ -49,6 +49,11 @@ export function EndgameBoard(props: Props) {
           ({ brush: brush as EndgameShape['brush'], orig, ...(dest ? { dest } : {}) })));
       } },
     });
+    ground.current.set({ drawable: { brushes: {
+      ...ground.current.state.drawable.brushes,
+      engine: { key: 'engine', color: '#27854c', opacity: .75, lineWidth: 9 },
+      maia: { key: 'maia', color: '#9155c2', opacity: .9, lineWidth: 5 },
+    } } });
     // Chessground clears drawings on an empty-square click by default.
     // Temporarily disable that behavior for the synchronous left-button handler.
     const retainShapes = (event: MouseEvent) => {
@@ -76,9 +81,9 @@ export function EndgameBoard(props: Props) {
       draggable: { enabled: movable }, selectable: { enabled: movable },
       drawable: { enabled: active && !!onShapes, visible: true },
     });
-    ground.current?.setShapes((shapes ?? []) as DrawShape[]);
-    ground.current?.setAutoShapes(autoShapes ?? []);
-  }, [fen, orientation, active, current, free, shapes, autoShapes, !!onMove, !!onShapes]);
+  }, [fen, orientation, active, current, free, !!onMove, !!onShapes]);
+  useLayoutEffect(() => { ground.current?.setShapes((shapes ?? []) as DrawShape[]); }, [shapes, fen]);
+  useLayoutEffect(() => { ground.current?.setAutoShapes(autoShapes ?? []); }, [autoShapes]);
 
   function keyboardMove(event: KeyboardEvent<HTMLDivElement>) {
     if (!active || !onPlace) return;

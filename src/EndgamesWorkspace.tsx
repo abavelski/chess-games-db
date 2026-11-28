@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EndgameAnalysis } from './EndgameAnalysis';
 import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
 import { EndgameBoard } from './EndgameBoard';
@@ -16,6 +17,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [page, setPage] = useState<Awaited<ReturnType<typeof window.endgames.list>>>();
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<EndgameHeader | null>(null);
   const running = useRef(false), generation = useRef(0), dirty = useRef(false);
@@ -68,8 +70,12 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     </header>
     {error && <p role="alert" className="engine-error">{error}</p>}
     {screen.mode === 'list' && <>
+      {notice && <p role='status'>{notice}</p>}
       <div className="endgame-actions">
         <button disabled={busy} onClick={() => setup(fresh)}>New position</button>
+        <button disabled={busy} onClick={() => void action(async () => {
+          if (!(await window.endgames.backup()).canceled) setNotice('Endgames backup saved.');
+        })}>Back up Endgames</button>
         {error && <button disabled={busy} onClick={() => void action(refresh)}>Retry list</button>}
       </div>
       {!page && !error && <p role="status">Loading attempts…</p>}
@@ -102,10 +108,8 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
       })} />}
     {screen.mode === 'play' && <EndgamePlay key={screen.saved.id} initial={screen.saved} active={active} onGuard={registerGuard}
       onAnalyse={saved => { setError(''); setScreen({ mode: 'analysis', saved }); }} />}
-    {screen.mode === 'analysis' && <section className="endgame-layout" aria-label="Saved attempt">
-      <EndgameBoard fen={screen.saved.initialFen} orientation={screen.saved.humanColor} active={false} shapes={screen.saved.annotations[0]?.shapes} />
-      <div><p>Starting position. Full analysis is pending.</p><code>{screen.saved.initialFen}</code></div>
-    </section>}
+    {screen.mode === 'analysis' && <EndgameAnalysis key={screen.saved.id} initial={screen.saved} active={active} onGuard={registerGuard}
+      onResume={saved => open(saved.id, 'play')} />}
     {confirmDelete && <dialog ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>
       <div className="endgame-actions"><button autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>

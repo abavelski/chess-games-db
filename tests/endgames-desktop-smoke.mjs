@@ -1,4 +1,6 @@
-import { app } from 'electron';
+import { app, clipboard, dialog } from 'electron';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { configureFakeEngines } from './fixtures/fake-engine-config.mjs';
@@ -6,6 +8,10 @@ import { desktopTestDirectory, finishDesktopTest } from './fixtures/desktop-test
 
 app.setPath('userData', desktopTestDirectory());
 configureFakeEngines(desktopTestDirectory(), { maiaFile: 'fake-playing-maia.mjs', stockfishFile: 'fake-playing-maia.mjs' });
+const exportPath = join(desktopTestDirectory(), 'review.pgn');
+const backupPath = join(desktopTestDirectory(), 'review.sqlite3');
+dialog.showSaveDialog = async (_window, options) => ({ canceled: false,
+  filePath: options.defaultPath.endsWith('.pgn') ? exportPath : backupPath });
 const root = '4k3/8/8/8/8/8/8/R3K3 b - - 7 42';
 
 async function smoke() {
@@ -161,7 +167,56 @@ async function smoke() {
     const promoted = await run(`endgames.list({}).then(page => endgames.get({ id: page.rows.find(row => row.title === 'Underpromotion').id }))`);
     assert.deepEqual(promoted.moves.map(move => move.uci), ['a7a8n']);
     assert.equal(promoted.result, '1/2-1/2');
-    console.log('Endgames desktop smoke passed for setup and live play with both fake engines.');
+    await run(`(async () => {
+      egButton('Back to attempts').click();
+      await waitEndgames(() => egButton('Mixed practice'));
+      egButton('Mixed practice').click();
+      await waitEndgames(() => eg().querySelector('[aria-label="Endgame analysis"]'));
+      if (eg().querySelector('.endgame-board').dataset.fen !== '${root}') throw Error('Review did not open at root');
+      if (egButton('Resume')) throw Error('Resume offered before the tail');
+      if (!eg().querySelector('.review-row-number')?.textContent.includes('42')) throw Error('Wrong move number');
+      egButton('Next').click();
+      await waitEndgames(() => eg().querySelector('.endgame-board svg circle'));
+      egSet('Position note', 'A {rook} ending');
+      await waitEndgames(() => !egButton('Save note').disabled);
+      egButton('Save note').click();
+      await waitEndgames(async () => (await mixed()).annotations[1]?.note === 'A {rook} ending' && !egButton('Mark mistake (?)').disabled);
+      egButton('Mark mistake (?)').click();
+      await waitEndgames(async () => (await mixed()).annotations[1]?.nags.includes(2) && !egButton('Clear drawings').disabled);
+      egButton('Clear drawings').click();
+      await waitEndgames(async () => !(await mixed()).annotations[1]?.shapes.length && !egButton('First').disabled);
+      egButton('First').click();
+      await waitEndgames(() => eg().querySelector('.endgame-board').dataset.fen === '${root}');
+      egButton('Stockfish').click();
+      await waitEndgames(() => eg().querySelector('.stockfish-analysis .engine-status')?.textContent.includes('complete'));
+      egButton('Maia').click();
+      await waitEndgames(() => eg().querySelector('.maia-candidates button'));
+      eg().querySelector('.maia-candidates button').click();
+      await waitEndgames(() => egButton('Return to played line'));
+      if (egInputSafe()) throw Error('A variation can change a recorded note');
+      egButton('Return to played line').click();
+      await waitEndgames(() => eg().querySelector('.endgame-board').dataset.fen === '${root}');
+      egButton('Stockfish').click();
+      egButton('Maia').click();
+      egButton('Last').click();
+      await waitEndgames(() => egButton('Resume'));
+      egButton('Copy PGN').click();
+      await waitEndgames(() => eg().textContent.includes('PGN copied.'));
+      egButton('Export PGN').click();
+      await waitEndgames(() => eg().textContent.includes('PGN exported.'));
+      egButton('Back to attempts').click();
+      await waitEndgames(() => egButton('Back up Endgames'));
+      egButton('Back up Endgames').click();
+      await waitEndgames(() => eg().textContent.includes('Endgames backup saved.'));
+      function egInputSafe() { return [...eg().querySelectorAll('label')].some(label => label.firstChild.textContent === 'Position note'); }
+    })()`);
+    assert.deepEqual((await run('mixed()')).moves, mixed.moves);
+    const pgn = readFileSync(exportPath, 'utf8');
+    assert.equal(clipboard.readText(), pgn);
+    assert.match(pgn, /42\.\.\. .* \$2/);
+    assert.match(pgn, /\[%cbtext /);
+    assert.equal(readFileSync(backupPath).subarray(0, 15).toString(), 'SQLite format 3');
+    console.log('Endgames desktop smoke passed for setup, live play, review and export.');
   } catch (error) { console.error(error); code = 1; }
   finally { clearTimeout(timeout); finishDesktopTest(app, code); }
 }

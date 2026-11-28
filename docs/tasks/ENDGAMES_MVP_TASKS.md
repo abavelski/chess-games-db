@@ -79,7 +79,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | EG-03 commit; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | EG-04 commit; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
 | EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | DONE | EG-05 commit; 4 session controller tests, build, engine desktop smoke and Endgames desktop smoke passed; verified engine switching, per-ply provenance, markings and underpromotion. |
-| EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | TODO | — |
+| EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | DONE | EG-06 commit; build, Endgames review/export smoke, personal studies desktop smoke, Games desktop smoke and engine desktop smoke passed. |
 | EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | TODO | — |
 | EG-08 | End-to-end release verification | EG-01–07 | TODO | — |
 
@@ -136,7 +136,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-06 — Analyse saved attempts and annotations
 
-**Status: TODO.** Proposed EndgameAnalysis.tsx; use PgnBoard, ReviewMoves, reviewPgn, useBoardResize, EnginePanel, EvaluationBar, useEngineAnalysis, shared drawing configuration.
+**Status: DONE.** Proposed EndgameAnalysis.tsx; use PgnBoard, ReviewMoves, reviewPgn, useBoardResize, EnginePanel, EvaluationBar, useEngineAnalysis, shared drawing configuration.
 
 - Build review PGN from saved history and annotations. Open root by default (show jump to latest); move navigation first/prev/next/last and keyboard when active, correct Black-start move numbers, board orientation, FEN copy. Keep selected recorded ply separate from saved tail. Reuse Stockfish and Maia lines/probabilities and independently toggled analysis options. Engine rating in analysis is independent of saved opponent; changing analysis rating never rewrites history. Scope review preferences if required so unrelated workspace defaults remain unchanged.
 - Use existing engine preview mechanism/extendReviewLine or an equivalent root-aware temporary tree for exploring candidate lines and legal alternatives on the board; clear/return to played line. Do not overwrite played PGN, persist exploratory moves or resume from variation. No archive favourites, study-stops, book/search buttons unless explicitly relevant. Keep review tool options scoped; hide irrelevant toolbar items via small optional props, no change to other review defaults.

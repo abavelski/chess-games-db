@@ -5,9 +5,10 @@ import { linePreview, type AnalysisPosition } from './analysis.mjs';
 import type { AnalysisOptions, EngineState, EngineLine } from './engine-types';
 
 export interface ReviewDisplay { glyphDescriptions: boolean; criticalStudy: boolean; lines: boolean; maiaLines: boolean; bar: boolean; arrows: boolean; maiaArrows: boolean; book: boolean }
-export function readReviewPreferences() {
+const reviewPreferencesKey = 'review-analysis-v1';
+export function readReviewPreferences(preferencesKey = reviewPreferencesKey) {
   try {
-    const stored = JSON.parse(localStorage.getItem('review-analysis-v1') || '{}');
+    const stored = JSON.parse(localStorage.getItem(preferencesKey) || '{}');
     return { display: { glyphDescriptions: stored.glyphDescriptions === true, criticalStudy: stored.criticalStudy === true, lines: stored.lines !== false, maiaLines: stored.maiaLines !== false, bar: stored.bar === true, arrows: stored.arrows !== false, maiaArrows: stored.maiaArrows !== false, book: stored.book !== false }, lines: [1, 3, 5].includes(stored.lineCount) ? stored.lineCount as number : 3, maiaLines: [1, 3, 5].includes(stored.maiaLineCount) ? stored.maiaLineCount as number : 5, rating: Number.isInteger(stored.rating) && stored.rating >= 600 && stored.rating <= 2600 ? stored.rating as number : 1500 };
   } catch { return { display: { glyphDescriptions: false, criticalStudy: false, lines: true, maiaLines: true, bar: false, arrows: true, maiaArrows: true, book: true }, lines: 3, maiaLines: 5, rating: 1500 }; }
 }
@@ -27,8 +28,9 @@ export function EvaluationBar({ state, enabled, flipped }: { state: EngineState;
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: () => void }) {
   return <button type="button" aria-pressed={value} onClick={onChange}>{label}</button>;
 }
-export function EnginePanel({ options, setOptions, display, setDisplay, states, position, onPreview, onFlip, canFlip, toolbarActions }: {
+export function EnginePanel({ options, setOptions, display, setDisplay, states, position, onPreview, onFlip, canFlip, toolbarActions, preferencesKey = reviewPreferencesKey, endgame = false }: {
   toolbarActions?: React.ReactNode;
+  preferencesKey?: string; endgame?: boolean;
   options: AnalysisOptions; setOptions: React.Dispatch<React.SetStateAction<AnalysisOptions>>;
   display: ReviewDisplay; setDisplay: React.Dispatch<React.SetStateAction<ReviewDisplay>>;
   states: { stockfish: EngineState; maia: EngineState }; position: AnalysisPosition | null;
@@ -36,8 +38,8 @@ export function EnginePanel({ options, setOptions, display, setDisplay, states, 
 }) {
   const [setup, setSetup] = useState(false);
   useEffect(() => {
-    try { localStorage.setItem('review-analysis-v1', JSON.stringify({ ...display, lineCount: options.lines, maiaLineCount: options.maiaLines, rating: options.rating })); } catch { /* Storage may be disabled. */ }
-  }, [display, options.lines, options.maiaLines, options.rating]);
+    try { localStorage.setItem(preferencesKey, JSON.stringify({ ...display, lineCount: options.lines, maiaLineCount: options.maiaLines, rating: options.rating })); } catch { /* Storage may be disabled. */ }
+  }, [display, options.lines, options.maiaLines, options.rating, preferencesKey]);
   return <div className="review-analysis" aria-label="Position analysis">
     <div className="analysis-toggles">
       <button className="review-settings-button" onClick={() => setSetup(true)} aria-label="Game review settings" title="Game review settings" aria-haspopup="dialog"><Settings size={17} aria-hidden="true" /></button>
@@ -60,13 +62,13 @@ export function EnginePanel({ options, setOptions, display, setDisplay, states, 
         {linePreview(position, [candidate.move])[0]?.san || candidate.move} <strong>{(candidate.probability * 100).toFixed(1)}%</strong>
       </button>)}</div>
     </section>}
-    {setup && <ReviewPreferences options={options} setOptions={setOptions} display={display} setDisplay={setDisplay} onClose={() => setSetup(false)} onFlip={onFlip} canFlip={canFlip} />}
+    {setup && <ReviewPreferences options={options} setOptions={setOptions} display={display} setDisplay={setDisplay} onClose={() => setSetup(false)} onFlip={onFlip} canFlip={canFlip} endgame={endgame} />}
   </div>;
 }
-function ReviewPreferences({ options, setOptions, display, setDisplay, onClose, onFlip, canFlip }: {
+function ReviewPreferences({ options, setOptions, display, setDisplay, onClose, onFlip, canFlip, endgame }: {
   options: AnalysisOptions; setOptions: React.Dispatch<React.SetStateAction<AnalysisOptions>>;
   display: ReviewDisplay; setDisplay: React.Dispatch<React.SetStateAction<ReviewDisplay>>;
-  onClose: () => void; onFlip: () => void; canFlip: boolean;
+  onClose: () => void; onFlip: () => void; canFlip: boolean; endgame: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -83,9 +85,9 @@ function ReviewPreferences({ options, setOptions, display, setDisplay, onClose, 
     <h2 id="review-settings-title">Game review settings</h2>
     <div className="review-settings-actions analysis-toggles">
       <button className="review-flip-button" onClick={onFlip} disabled={!canFlip} aria-label="Flip board" title="Flip board (F)"><LichessFlipIcon />Flip board</button>
-      <button className="review-study-button" aria-pressed={display.criticalStudy}
+      {!endgame && <button className="review-study-button" aria-pressed={display.criticalStudy}
         title="Reveal the score through one critical position or medal at a time. Use the eye beside a marker to reveal more without moving the board."
-        onClick={() => setDisplay(current => ({ ...current, criticalStudy: !current.criticalStudy }))}><Eye size={16} aria-hidden="true" />Study stops</button>
+        onClick={() => setDisplay(current => ({ ...current, criticalStudy: !current.criticalStudy }))}><Eye size={16} aria-hidden="true" />Study stops</button>}
     </div>
     <div className="engine-preferences-grid"><fieldset><legend>Stockfish</legend>
       {checkbox('lines', 'Stockfish lines')}
@@ -102,8 +104,8 @@ function ReviewPreferences({ options, setOptions, display, setDisplay, onClose, 
       </select></label>
     </fieldset>
     </div>
-    {checkbox('book', 'Game annotations')}
-    {checkbox('glyphDescriptions', 'Show glyph descriptions')}
+    {!endgame && checkbox('book', 'Game annotations')}
+    {!endgame && checkbox('glyphDescriptions', 'Show glyph descriptions')}
     <p className="analysis-legend"><span>Green: Stockfish</span> · <span>Purple: Maia</span>. Arrows show candidate first moves. Positive evaluation favors White.</p>
     <div className="engine-setup-actions"><button autoFocus onClick={onClose}>Done</button></div>
   </dialog>;

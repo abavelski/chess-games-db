@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
-const preferenceKey = 'review-board-size-v1';
-function savedSize() {
+function savedSize(preferenceKey: string) {
   try { const value = Number(localStorage.getItem(preferenceKey)); return Number.isFinite(value) && value >= 120 && value <= 4000 ? value : null; }
   catch { return null; }
 }
-export function useBoardResize() {
+export function useBoardResize(preferenceKey = 'review-board-size-v1') {
   const workspace = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLElement>(null);
   const footer = useRef<HTMLDivElement>(null);
-  const [initialSize] = useState(savedSize);
+  const [initialSize] = useState(() => savedSize(preferenceKey));
   const desired = useRef<number | null>(initialSize);
   const drag = useRef<{ x: number; y: number; width: number; previous: number | null } | null>(null);
   const [bounds, setBounds] = useState({ min: 220, max: 1000, value: 600 });
