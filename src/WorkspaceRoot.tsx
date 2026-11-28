@@ -8,6 +8,10 @@ type Workspace = 'games' | 'openings' | 'studies' | 'maia' | 'endgames';
 const hiddenMenuSetting: string = import.meta.env.DEV ? '' : import.meta.env.VITE_HIDE_MENU ?? '';
 const hiddenMenuItems = hiddenMenuSetting.split(',').map(item => item.trim());
 
+function canLeave(workspace: string, proceed: () => void) {
+  return window.dispatchEvent(new CustomEvent(workspace + ':leave', { cancelable: true, detail: proceed }));
+}
+
 export default function WorkspaceRoot() {
   const [workspace, setWorkspace] = useState<Workspace>('games');
   const [openingMounted, setOpeningMounted] = useState(false);
@@ -24,8 +28,14 @@ export default function WorkspaceRoot() {
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
+  useEffect(() => window.desktopLifecycle?.onLeaveRequest(action => {
+    const continueUnload = () => action === 'close' ? window.close() : window.desktopLifecycle.reload();
+    const leaveStudies = () => { if (canLeave('personal-studies', continueUnload)) continueUnload(); };
+    if (canLeave('endgames', leaveStudies)) leaveStudies();
+  }), []);
   function select(next: Workspace, approved = false) {
-    if (workspace === 'studies' && next !== workspace && !approved && !window.dispatchEvent(new CustomEvent('personal-studies:leave', {cancelable: true, detail: () => select(next, true)}))) return;
+    if (workspace === 'endgames' && next !== workspace && !approved && !canLeave('endgames', () => select(next, true))) return;
+    if (workspace === 'studies' && next !== workspace && !approved && !canLeave('personal-studies', () => select(next, true))) return;
     selected.current = true;
     if (next === workspace) return;
     // Studies resumes during this session; existing persisted games/openings choice remains intact.

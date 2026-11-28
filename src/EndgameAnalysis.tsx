@@ -7,7 +7,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import { endgamePgn } from '../lib/endgames/pgn.mjs';
 import { appendMove, replayPosition } from './analysis.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
-import { emptyEndgameAnnotation, PromotionPicker, type PromotionRole } from './EndgameControls';
+import { emptyEndgameAnnotation, EndgameDiscardDialog, PromotionPicker, type EndgameLeaveGuard, type PromotionRole } from './EndgameControls';
 import { EnginePanel, EvaluationBar, readReviewPreferences } from './EnginePanel';
 import { ReviewMoves } from './ReviewMoves';
 import { reviewPgn } from './pgn.mjs';
@@ -20,7 +20,7 @@ type AnnotationWrite = { ply: number; revision: number; annotation: EndgameAnnot
 
 export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   initial: EndgameAttempt; active: boolean;
-  onResume: (saved: EndgameAttempt) => void; onGuard: (guard: (() => boolean) | null) => void;
+  onResume: (saved: EndgameAttempt) => void; onGuard: (guard: EndgameLeaveGuard | null) => void;
 }) {
   const [saved, setSaved] = useState(initial);
   const [ply, setPly] = useState(0);
@@ -28,6 +28,7 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   const [orientation, setOrientation] = useState<Color>(initial.humanColor);
   const [promotion, setPromotion] = useState<{ from: Key; to: Key }>();
   const [note, setNote] = useState<string>();
+  const [leavePosition, setLeavePosition] = useState<(() => void) | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -60,21 +61,23 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   if (options.stockfish && display.arrows) for (const line of engines.stockfish.lines) addArrow(line.moves[0], 'engine');
   if (options.maia && display.maiaArrows) for (const candidate of engines.maia.candidates) addArrow(candidate.move, 'maia');
 
-  function canLeavePosition() {
-    if (busy.current || pending) { setError('Resolve the pending annotation save first.'); return false; }
-    return !dirty || window.confirm('Discard the unsaved note?');
+  function beforePositionChange(proceed: () => void) {
+    if (busy.current || pending) { setError('Resolve the pending annotation save first.'); return; }
+    if (dirty) setLeavePosition(() => proceed);
+    else proceed();
   }
   useLayoutEffect(() => {
-    onGuard(canLeavePosition);
+    onGuard({ status: () => busy.current ? 'busy' : dirty || pending ? 'unsaved' : 'ready' });
     return () => onGuard(null);
-  });
+  }, [onGuard, dirty, pending]);
   function navigate(to: number) {
-    if (!canLeavePosition()) return;
-    setPly(Math.max(0, Math.min(mainline.length, to)));
-    setVariation(undefined);
-    setPromotion(undefined);
-    setNote(undefined);
-    setError('');
+    beforePositionChange(() => {
+      setPly(Math.max(0, Math.min(mainline.length, to)));
+      setVariation(undefined);
+      setPromotion(undefined);
+      setNote(undefined);
+      setError('');
+    });
   }
   useEffect(() => { if (promotion) promotionRef.current?.focus(); }, [promotion]);
   useEffect(() => {
@@ -91,13 +94,14 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
     return () => window.removeEventListener('keydown', key);
   });
   function explore(moves: string[]) {
-    if (!canLeavePosition()) return;
-    try {
-      replayPosition(saved.initialFen, moves);
-      setNote(undefined);
-      setVariation(moves);
-      setError('');
-    } catch { setError('That line contains an illegal move.'); }
+    beforePositionChange(() => {
+      try {
+        replayPosition(saved.initialFen, moves);
+        setNote(undefined);
+        setVariation(moves);
+        setError('');
+      } catch { setError('That line contains an illegal move.'); }
+    });
   }
   function move(from: Key, to: Key, role?: PromotionRole) {
     if (!role && current.position.board.get(parseSquare(from)!)?.role === 'pawn' && /[18]$/.test(to)) {
@@ -145,7 +149,7 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
 
   return <section className="endgame-layout endgame-review" aria-label="Endgame analysis" ref={resize.workspace}>
     <div ref={resize.board as React.Ref<HTMLDivElement>}>
-      <div className="endgame-review-board">
+      <div className={'endgame-review-board' + (resize.resizing ? ' resizing-board' : '')}>
         <div className="endgame-board-surface">
           <EndgameBoard fen={fen} current={current} active={active}
             orientation={orientation} shapes={variation ? undefined : annotation.shapes} autoShapes={arrows}
@@ -199,9 +203,11 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
         <button onClick={() => void fileAction(() => window.endgames.copyPgn({ id: saved.id }), 'PGN copied.')}>Copy PGN</button>
         <button onClick={() => void fileAction(() => window.endgames.exportPgn({ id: saved.id }), 'PGN exported.')}>Export PGN</button>
         {!variation && ply === mainline.length && saved.state === 'unfinished' &&
-          <button disabled={saving || !!pending} onClick={() => { if (canLeavePosition()) onResume(saved); }}>Resume</button>}
+          <button disabled={saving || !!pending} onClick={() => beforePositionChange(() => onResume(saved))}>Resume</button>}
       </div>
       {message && <p role="status">{message}</p>}
+      {active && leavePosition && <EndgameDiscardDialog onCancel={() => setLeavePosition(null)}
+        onDiscard={() => { setLeavePosition(null); setNote(undefined); leavePosition(); }} />}
     </div>
   </section>;
 }

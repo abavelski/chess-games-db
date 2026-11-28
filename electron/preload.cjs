@@ -13,11 +13,6 @@ contextBridge.exposeInMainWorld('personalStudies', Object.freeze({
   copyPgn: request => ipcRenderer.invoke('personal-studies:copyPgn', request),
   savePgn: request => ipcRenderer.invoke('personal-studies:savePgn', request),
   openPgn: () => ipcRenderer.invoke('personal-studies:openPgn'),
-  onCloseRequest: callback => {
-    const listener = () => callback();
-    ipcRenderer.on('personal-studies:request-close', listener);
-    return () => ipcRenderer.removeListener('personal-studies:request-close', listener);
-  },
   status: () => ipcRenderer.invoke('personal-studies:status'),
   list: request => ipcRenderer.invoke('personal-studies:list', request),
   get: request => ipcRenderer.invoke('personal-studies:get', request),
@@ -68,3 +63,12 @@ contextBridge.exposeInMainWorld('endgames', Object.freeze(Object.fromEntries(
   ['status', 'list', 'get', 'create', 'appendMove', 'setOpponent', 'setAnnotations', 'finish',
     'delete', 'copyPgn', 'exportPgn', 'backup'].map(action => [action, input => ipcRenderer.invoke('endgames:' + action, input)]),
 )));
+
+contextBridge.exposeInMainWorld('desktopLifecycle', Object.freeze({
+  reload: () => ipcRenderer.send('workspace:reload'),
+  onLeaveRequest: callback => {
+    const listener = (_event, action) => callback(action);
+    ipcRenderer.on('workspace:request-leave', listener);
+    return () => ipcRenderer.removeListener('workspace:request-leave', listener);
+  },
+}));

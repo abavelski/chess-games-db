@@ -147,7 +147,19 @@ export class EngineManager {
     this.settings = validateSettings(settings); this.emit = emit; this.processFactory = processFactory; this.logFailure = logFailure;
     this.sessions = new Map(); this.queues = new Map(); this.latest = new Map();
   }
-  configure(settings) { this.close(); this.settings = validateSettings(settings); }
+  configure(settings) {
+    const next = validateSettings(settings);
+    const interrupted = [...this.latest];
+    this.close();
+    this.settings = next;
+    for (const [engine, id] of interrupted)
+      this.emit({ id, engine, status: 'error', error: 'Engine settings changed. Request a fresh search.' });
+  }
+  finish(request, outcome) {
+    if (this.latest.get(request.engine) !== request.id) return;
+    this.latest.delete(request.engine);
+    this.emit({ id: request.id, engine: request.engine, ...outcome });
+  }
   configuration() {
     const settings = this.settings;
     return { ...settings, model: 'Maia 3 · 79M', stockfishAvailable: !!settings.stockfishPath && existsSync(settings.stockfishPath), maiaAvailable: !!settings.pythonPath && existsSync(settings.pythonPath) && !!settings.checkpointPath && existsSync(settings.checkpointPath) };
@@ -164,7 +176,6 @@ export class EngineManager {
     session.on('failure', error => {
       const request = session.active;
       if (!session.intentionalClose) this.logFailure({ engine, pid: session.child.pid, exitCode: error.exitCode, signal: error.signal, message: error.message, stderr: error.stderr, trace: error.trace, request });
-      if (request && this.latest.get(engine) === request.id) this.emit({ id: request.id, engine, status: 'error', error: error.message });
     });
     this.sessions.set(engine, session); return session;
   }
@@ -172,7 +183,10 @@ export class EngineManager {
     const request = validateRequest(input);
     this.latest.set(request.engine, request.id);
     const previous = this.sessions.get(request.engine);
-    if (previous?.searching && !previous.dead) previous.send('stop');
+    if (previous?.searching && !previous.dead && !previous.stopRequested) {
+      previous.stopRequested = true;
+      previous.send('stop');
+    }
     const work = (this.queues.get(request.engine) || Promise.resolve()).catch(() => {}).then(async () => {
       if (this.latest.get(request.engine) !== request.id) return;
       let session;
@@ -199,13 +213,14 @@ export class EngineManager {
         this.emit({ id: request.id, engine: request.engine, status: 'analyzing' });
         const done = session.wait(line => line.startsWith('bestmove '), request.engine === 'maia' ? 180000 : this.settings.budget + 15000);
         session.searching = true;
+        session.stopRequested = false;
         session.send(request.engine === 'stockfish' ? `go movetime ${this.settings.budget}` : 'go nodes 1');
         let bestMoveLine;
         try { bestMoveLine = await done; } finally { session.searching = false; session.off('line', receive); }
         const bestMove = bestMoveLine.split(/\s+/)[1];
-        if (this.latest.get(request.engine) === request.id) this.emit({ id: request.id, engine: request.engine, status: 'complete', ...(movePattern.test(bestMove) ? { bestMove } : {}) });
+        this.finish(request, { status: 'complete', ...(movePattern.test(bestMove) ? { bestMove } : {}) });
       } catch (error) {
-        if (this.latest.get(request.engine) === request.id) this.emit({ id: request.id, engine: request.engine, status: 'error', error: error.message });
+        this.finish(request, { status: 'error', error: error.message });
         session?.close();
       }
     });
@@ -217,7 +232,10 @@ export class EngineManager {
     if (id !== undefined && this.latest.get(engine) !== id) return;
     this.latest.delete(engine);
     const session = this.sessions.get(engine);
-    if (session?.searching && !session.dead) session.send('stop');
+    if (session?.searching && !session.dead && !session.stopRequested) {
+      session.stopRequested = true;
+      session.send('stop');
+    }
   }
   close() { this.latest.clear(); for (const session of this.sessions.values()) session.close(); this.sessions.clear(); }
 }

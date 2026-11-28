@@ -1,8 +1,10 @@
 import { app, clipboard, dialog } from 'electron';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { EndgamesStore } from '../lib/endgames/storage.mjs';
+import { fixtureArchive } from './fixtures/opening-archive.mjs';
 import { configureFakeEngines } from './fixtures/fake-engine-config.mjs';
 import { desktopTestDirectory, finishDesktopTest } from './fixtures/desktop-test.mjs';
 
@@ -10,12 +12,15 @@ app.setPath('userData', desktopTestDirectory());
 configureFakeEngines(desktopTestDirectory(), { maiaFile: 'fake-playing-maia.mjs', stockfishFile: 'fake-playing-maia.mjs' });
 const exportPath = join(desktopTestDirectory(), 'review.pgn');
 const backupPath = join(desktopTestDirectory(), 'review.sqlite3');
+const archivePath = join(desktopTestDirectory(), 'games.sqlite3');
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archivePath] });
 dialog.showSaveDialog = async (_window, options) => ({ canceled: false,
   filePath: options.defaultPath.endsWith('.pgn') ? exportPath : backupPath });
 const root = '4k3/8/8/8/8/8/8/R3K3 b - - 7 42';
 
 async function smoke() {
-  const timeout = setTimeout(() => { console.error('Endgames desktop timed out'); app.exit(1); }, 60000);
+  let stage = 'start';
+  const timeout = setTimeout(() => { console.error('Endgames desktop timed out during ' + stage); app.exit(1); }, 45000);
   let code = 0;
   try {
     const created = once(app, 'browser-window-created');
@@ -25,7 +30,7 @@ async function smoke() {
     const run = source => window.webContents.executeJavaScript(`(async () => {
       try { return await (${source}); } catch (error) { throw Error(error.stack); }
     })()`);
-    await run(`(async () => {
+    const helpers = `(async () => {
       window.waitEndgames = async condition => {
         const end = Date.now() + 8000;
         while (!await condition()) {
@@ -35,13 +40,23 @@ async function smoke() {
       };
       window.workspaceButton = label => [...document.querySelectorAll('.workspace-navigation button')].find(button => button.textContent === label);
       window.eg = () => document.querySelector('.endgames-workspace');
-      window.egButton = label => [...eg().querySelectorAll('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label);
+      window.egButton = label => Array.from(eg()?.querySelectorAll('button') ?? []).find(button => button.textContent === label || button.getAttribute('aria-label') === label);
       window.egInput = label => [...eg().querySelectorAll('label')].find(node => node.firstChild.textContent === label).querySelector('input, select, textarea');
       window.egSet = (label, value) => {
         const input = egInput(label);
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, value);
         input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', {bubbles:true}));
       };
+    })()`;
+    await run(helpers);
+    if (process.argv.includes('--expect-hidden')) {
+      assert.deepEqual(await run(`Array.from(document.querySelectorAll('.workspace-navigation button'), button => button.textContent)`),
+        ['Games', 'Openings', 'My Studies', 'Maia']);
+      assert.equal(existsSync(join(desktopTestDirectory(), 'endgames.sqlite3')), false);
+      console.log('Endgames menu hide smoke passed.');
+      return;
+    }
+    await run(`(async () => {
       if (await chessArchive.getCatalog()) throw Error('Expected no archive');
       workspaceButton('Endgames').click();
       await waitEndgames(() => eg()?.textContent.includes('No saved attempts'));
@@ -216,8 +231,129 @@ async function smoke() {
     assert.match(pgn, /42\.\.\. .* \$2/);
     assert.match(pgn, /\[%cbtext /);
     assert.equal(readFileSync(backupPath).subarray(0, 15).toString(), 'SQLite format 3');
-    console.log('Endgames desktop smoke passed for setup, live play, review and export.');
-  } catch (error) { console.error(error); code = 1; }
+    stage = 'backup and workspace isolation';
+    const backedUp = new EndgamesStore(backupPath);
+    try { assert.deepEqual(backedUp.get(mixed.id).moves, mixed.moves); } finally { backedUp.close(); }
+
+    await run(`(async () => {
+      workspaceButton('Openings').click();
+      await waitEndgames(() => document.querySelector('.workspace-root').dataset.workspace === 'openings');
+      workspaceButton('My Studies').click();
+      await waitEndgames(() => document.querySelector('[aria-label="My Studies"][data-active="true"]'));
+      await personalStudies.list({});
+      workspaceButton('Maia').click();
+      await waitEndgames(() => document.querySelector('[aria-label="Maia"][data-active="true"]')?.textContent.includes('Listener:'));
+      workspaceButton('Games').click();
+      await waitEndgames(() => document.querySelector('.workspace-root').dataset.workspace === 'games');
+    })()`);
+    fixtureArchive(archivePath, ['1. e4 e5 *']).close();
+    await run('chessArchive.openDatabase()');
+    const archiveBefore = readFileSync(archivePath);
+    const studiesPath = join(desktopTestDirectory(), 'personal-studies.sqlite3');
+    assert.ok(existsSync(studiesPath));
+    const studiesBefore = await run('personalStudies.list({})');
+
+    stage = 'pause and engine retry';
+    const paused = await run(`(async () => {
+      const saved = await endgames.create({ title: 'Pause test', initialFen: '${root}', humanColor: 'white', engine: 'stockfish', rating: null });
+      workspaceButton('Endgames').click();
+      await waitEndgames(() => egButton('Pause test'));
+      const row = egButton('Pause test').closest('li');
+      [...row.querySelectorAll('button')].find(button => button.textContent === 'Resume').click();
+      const status = () => eg().querySelector('.endgame-play-status')?.textContent || '';
+      await waitEndgames(() => status().includes('thinking'));
+      workspaceButton('Games').click();
+      await waitEndgames(() => eg().closest('.workspace-pane').inert);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const afterHide = await endgames.get({ id: saved.id });
+      if (afterHide.moves.length) throw Error('Hidden practice saved an engine move');
+      workspaceButton('Endgames').click();
+      await waitEndgames(() => status() === 'Practice paused');
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if ((await endgames.get({ id: saved.id })).moves.length) throw Error('Returning resumed play automatically');
+      const settings = await chessEngine.settings();
+      await chessEngine.configure({ ...settings, stockfishPath: '' });
+      egButton('Resume').click();
+      await waitEndgames(() => egButton('Retry opponent'));
+      await chessEngine.configure(settings);
+      egButton('Retry opponent').click();
+      await waitEndgames(() => status() === 'Your turn');
+      return endgames.get({ id: saved.id });
+    })()`);
+    assert.equal(paused.moves.length, 1);
+
+    stage = 'minimum layout and setup draft';
+    window.setSize(920, 650);
+    const layout = await run(`(async () => {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const board = eg().querySelector('cg-board').getBoundingClientRect();
+      const pane = eg().getBoundingClientRect();
+      return { width: board.width, height: board.height, right: pane.right, viewport: innerWidth };
+    })()`);
+    assert.ok(layout.width >= 230 && Math.abs(layout.width - layout.height) < 2);
+    assert.ok(layout.right <= layout.viewport + 1);
+
+    await run(`(async () => {
+      egButton('Back to attempts').click();
+      await waitEndgames(() => egButton('New position'));
+      egButton('New position').click();
+      await waitEndgames(() => egButton('Start practice'));
+      egSet('Title', 'Unsaved setup');
+      await waitEndgames(() => egInput('Title').value === 'Unsaved setup');
+      workspaceButton('Openings').click();
+      await waitEndgames(() => eg().querySelector('dialog[open][aria-label="Unsaved Endgames changes"]'));
+      egButton('Keep editing').click();
+      await waitEndgames(() => !eg().querySelector('dialog[open]'));
+      if (egInput('Title').value !== 'Unsaved setup') throw Error('Setup draft was lost');
+    })()`);
+    stage = 'blocked close';
+    window.close();
+    await run(`waitEndgames(() => eg().querySelector('dialog[open][aria-label="Unsaved Endgames changes"]'))`);
+    assert.equal(window.isDestroyed(), false);
+    await run(`(async () => {
+      egButton('Keep editing').click();
+      await waitEndgames(() => !eg().querySelector('dialog[open]'));
+      egButton('Back to attempts').click();
+      await waitEndgames(() => eg().querySelector('dialog[open]'));
+      egButton('Discard and leave').click();
+      await waitEndgames(() => egButton('Pause test'));
+      egButton('Pause test').click();
+      await waitEndgames(() => egButton('Save note'));
+      egSet('Position note', 'Unsaved note');
+      await waitEndgames(() => !egButton('Save note').disabled);
+    })()`);
+    stage = 'blocked reload';
+    window.reload();
+    await run(`waitEndgames(() => eg().querySelector('dialog[open][aria-label="Unsaved Endgames changes"]'))`);
+    const reloaded = once(window.webContents, 'did-finish-load');
+    await run(`egButton('Discard and leave').click()`);
+    stage = 'continuing reload';
+    await reloaded;
+    await run(helpers);
+    await run(`(async () => {
+      workspaceButton('Endgames').click();
+      await waitEndgames(() => egButton('Pause test'));
+      egButton('Pause test').click();
+      await waitEndgames(() => egButton('Last'));
+      if (eg().querySelector('.endgame-board').dataset.fen !== '${root}') throw Error('Reopened attempt did not show root');
+      egButton('Last').click();
+      await waitEndgames(() => egButton('Resume'));
+    })()`);
+    await run(`(async () => {
+      const boardFen = eg().querySelector('.endgame-board').dataset.fen;
+      workspaceButton('Openings').click();
+      await waitEndgames(() => eg().closest('.workspace-pane').inert);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      if (eg().querySelector('.endgame-board').dataset.fen !== boardFen) throw Error('Hidden review reacted to a shortcut');
+      workspaceButton('Endgames').click();
+      await waitEndgames(() => !eg().closest('.workspace-pane').inert);
+      if (eg().querySelector('.endgame-board').dataset.fen !== boardFen) throw Error('Review was not restored');
+    })()`);
+    assert.deepEqual((await run(`endgames.get({ id: '${paused.id}' })`)).moves, paused.moves);
+    assert.deepEqual(readFileSync(archivePath), archiveBefore);
+    assert.deepEqual(await run('personalStudies.list({})'), studiesBefore);
+    console.log('Endgames desktop smoke passed for setup, play, review, export, reload and workspace isolation.');
+  } catch (error) { console.error('Endgames smoke failed during ' + stage, error); code = 1; }
   finally { clearTimeout(timeout); finishDesktopTest(app, code); }
 }
 

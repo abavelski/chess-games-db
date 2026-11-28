@@ -3,7 +3,7 @@ import { EndgameAnalysis } from './EndgameAnalysis';
 import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
 import { EndgameBoard } from './EndgameBoard';
-import { colorName, opponentName } from './EndgameControls';
+import { colorName, EndgameDiscardDialog, opponentName, type EndgameLeaveGuard } from './EndgameControls';
 import { EMPTY_ENDGAME_FEN } from './endgame-position.mjs';
 import type { EndgameAttempt, EndgameDraft, EndgameHeader } from './endgame-types';
 import './endgames.scss';
@@ -21,8 +21,37 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<EndgameHeader | null>(null);
   const running = useRef(false), generation = useRef(0), dirty = useRef(false);
-  const guard = useRef<(() => boolean) | null>(null);
-  const registerGuard = useCallback((check: (() => boolean) | null) => { guard.current = check; }, []);
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const guard = useRef<EndgameLeaveGuard | null>(null);
+  const registerGuard = useCallback((check: EndgameLeaveGuard | null) => { guard.current = check; }, []);
+  const leaveStatus = useCallback(() => running.current ? 'busy' : dirty.current ? 'unsaved' : guard.current?.status() ?? 'ready', []);
+  const requestLeave = useCallback((proceed: () => void) => {
+    guard.current?.pause?.();
+    switch (leaveStatus()) {
+      case 'busy':
+        setError('An Endgames save is in progress. Wait for it to finish before leaving.');
+        return false;
+      case 'unsaved':
+        setPendingLeave(() => proceed);
+        return false;
+      default: return true;
+    }
+  }, [leaveStatus]);
+  useEffect(() => {
+    const leave = (event: Event) => {
+      if (!requestLeave((event as CustomEvent<() => void>).detail)) event.preventDefault();
+    };
+    const unload = (event: BeforeUnloadEvent) => {
+      guard.current?.pause?.();
+      if (leaveStatus() !== 'ready') { event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('endgames:leave', leave);
+    window.addEventListener('beforeunload', unload);
+    return () => {
+      window.removeEventListener('endgames:leave', leave);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [leaveStatus, requestLeave]);
   const heading = useRef<HTMLHeadingElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
 
   const refresh = useCallback(async () => {
@@ -39,7 +68,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     if (active && screen.mode === 'list') void refresh();
     return () => { generation.current++; };
   }, [active, screen.mode, refresh]);
-  useEffect(() => { if (active && screen.mode !== 'list') heading.current?.focus(); }, [active, screen.mode]);
+  useEffect(() => { if (active) heading.current?.focus({ preventScroll: true }); }, [active, screen.mode]);
   useEffect(() => {
     const dialog = deleteDialog.current;
     if (active && confirmDelete) dialog?.showModal();
@@ -51,18 +80,26 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     running.current = true;
     setBusy(true);
     setError('');
+    setNotice('');
     try { await work(); }
     catch (cause) { setError(String(cause)); }
     finally { running.current = false; setBusy(false); }
   }
   const setup = (initial: EndgameDraft) => { dirty.current = false; setError(''); setScreen({ mode: 'setup', initial }); };
   const open = (id: string, mode: 'analysis' | 'play') => void action(async () => setScreen({ mode, saved: await window.endgames.get({ id }) }));
-  const back = () => {
-    if (guard.current && !guard.current()) { setError('Resolve the pending save before leaving.'); return; }
-    if (screen.mode === 'setup' && dirty.current && !window.confirm('Discard this position draft?')) return;
+  function showList() {
     setError('');
     setScreen({ mode: 'list' });
-  };
+  }
+  const back = () => { if (requestLeave(showList)) showList(); };
+  function discardAndLeave() {
+    const proceed = pendingLeave;
+    dirty.current = false;
+    guard.current = null;
+    setPendingLeave(null);
+    showList();
+    if (proceed) setTimeout(proceed, 0);
+  }
 
   return <main className="endgames-workspace" aria-label="Endgames">
     <header><h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
@@ -70,7 +107,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     </header>
     {error && <p role="alert" className="engine-error">{error}</p>}
     {screen.mode === 'list' && <>
-      {notice && <p role='status'>{notice}</p>}
+      {notice && <p role="status">{notice}</p>}
       <div className="endgame-actions">
         <button disabled={busy} onClick={() => setup(fresh)}>New position</button>
         <button disabled={busy} onClick={() => void action(async () => {
@@ -83,7 +120,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
       <ul className="endgame-attempts">{page?.rows.map(row => <li key={row.id}>
         <div className="endgame-thumbnail"><EndgameBoard fen={row.initialFen} orientation={row.humanColor} active={false} thumbnail /></div>
         <div><button className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button>
-          <p><time dateTime={row.updatedAt}>{new Date(row.updatedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
+          <p><time dateTime={row.lastPlayedAt}>{new Date(row.lastPlayedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
           <p>{row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result} · {opponentName({
             engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
           })}</p>
@@ -106,10 +143,11 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
         dirty.current = false;
         setScreen({ mode: saved.state === 'unfinished' ? 'play' : 'analysis', saved });
       })} />}
-    {screen.mode === 'play' && <EndgamePlay key={screen.saved.id} initial={screen.saved} active={active} onGuard={registerGuard}
+    {screen.mode === 'play' && <EndgamePlay key={screen.saved.id} initial={screen.saved} active={active && !busy} onGuard={registerGuard}
       onAnalyse={saved => { setError(''); setScreen({ mode: 'analysis', saved }); }} />}
-    {screen.mode === 'analysis' && <EndgameAnalysis key={screen.saved.id} initial={screen.saved} active={active} onGuard={registerGuard}
+    {screen.mode === 'analysis' && <EndgameAnalysis key={screen.saved.id} initial={screen.saved} active={active && !busy} onGuard={registerGuard}
       onResume={saved => open(saved.id, 'play')} />}
+    {active && pendingLeave && <EndgameDiscardDialog onCancel={() => setPendingLeave(null)} onDiscard={discardAndLeave} />}
     {confirmDelete && <dialog ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>
       <div className="endgame-actions"><button autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>

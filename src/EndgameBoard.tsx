@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { Chessground } from '@lichess-org/chessground';
 import type { Api } from '@lichess-org/chessground/api';
 import type { DrawShape } from '@lichess-org/chessground/draw';
@@ -19,15 +19,19 @@ interface Props {
   thumbnail?: boolean;
   onMove?: (from: Key, to: Key) => void;
   onPlace?: (square: Key) => void;
+  onDropPiece?: (square: Key, piece: string) => void;
+  boardRef?: RefObject<HTMLDivElement | null>;
   autoShapes?: DrawShape[];
 }
 
 const brushes = new Set(['green', 'red', 'blue', 'yellow']);
+export const endgamePieceDragType = 'application/x-endgame-piece';
 export const drawingHelp = 'Right-drag for arrows or right-click for square marks. Use Shift, Alt or both for red, blue or yellow.';
 
 export function EndgameBoard(props: Props) {
   const { fen, orientation, active, shapes, onShapes, current, free, onMove, onPlace, autoShapes, thumbnail } = props;
-  const host = useRef<HTMLDivElement>(null), ground = useRef<Api | null>(null);
+  const internalHost = useRef<HTMLDivElement>(null), ground = useRef<Api | null>(null);
+  const host = props.boardRef ?? internalHost;
   const callbacks = useRef(props);
   const keyboard = useRef<Key>('e4');
   callbacks.current = props;
@@ -56,18 +60,23 @@ export function EndgameBoard(props: Props) {
     } } });
     // Chessground clears drawings on an empty-square click by default.
     // Temporarily disable that behavior for the synchronous left-button handler.
-    const retainShapes = (event: MouseEvent) => {
+    const retainShapes = (event: Pick<MouseEvent, 'button' | 'shiftKey'>) => {
       const state = ground.current?.state;
       if (!state?.drawable.enabled || event.button !== 0 || event.shiftKey) return;
       state.drawable.enabled = false;
       queueMicrotask(() => { state.drawable.enabled = callbacks.current.active && !!callbacks.current.onShapes; });
     };
-    if (!thumbnail) element.addEventListener('mousedown', retainShapes, true);
+    const retainShapesForTouch = () => retainShapes({ button: 0, shiftKey: false });
+    if (!thumbnail) {
+      element.addEventListener('mousedown', retainShapes, true);
+      element.addEventListener('touchstart', retainShapesForTouch, { capture: true });
+    }
     return () => {
       element.removeEventListener('mousedown', retainShapes, true);
+      element.removeEventListener('touchstart', retainShapesForTouch, true);
       ground.current?.destroy(); ground.current = null;
     };
-  }, [thumbnail]);
+  }, [thumbnail, host]);
 
   useLayoutEffect(() => {
     const movable = active && !!onMove;
@@ -112,6 +121,18 @@ export function EndgameBoard(props: Props) {
     role={onPlace ? 'button' : 'group'} aria-label={onPlace ? 'Place piece on ' + keyboard.current : 'Endgame chessboard'}
     title={onPlace ? 'Arrow keys select a square. Enter places or removes the selected piece.' : undefined}
     tabIndex={onPlace && active ? 0 : undefined} onKeyDown={keyboardMove}
+    onDragOver={event => {
+      if (active && props.onDropPiece && event.dataTransfer.types.includes(endgamePieceDragType)) event.preventDefault();
+    }}
+    onDrop={event => {
+      if (!active || !props.onDropPiece) return;
+      const piece = event.dataTransfer.getData(endgamePieceDragType);
+      const square = ground.current?.getKeyAtDomPos([event.clientX, event.clientY]);
+      if (square && /^[kqrbnpKQRBNP]$/.test(piece)) {
+        event.preventDefault();
+        props.onDropPiece(square, piece);
+      }
+    }}
     onClick={event => {
       if (!active || !onPlace || event.button !== 0) return;
       const square = ground.current?.getKeyAtDomPos([event.clientX, event.clientY]);

@@ -55,8 +55,11 @@ function desktopWindow(title) {
   });
   desktop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   desktop.webContents.on('will-navigate', (event) => event.preventDefault());
+  let closing = false;
+  desktop.on('close', () => { closing = true; });
   desktop.webContents.on('will-prevent-unload', () => {
-    desktop.webContents.send('personal-studies:request-close');
+    desktop.webContents.send('workspace:request-leave', closing ? 'close' : 'reload');
+    closing = false;
   });
   return {
     desktop,
@@ -78,6 +81,9 @@ app.whenReady().then(() => {
     authorize: event => Boolean(window && event.sender === window.webContents) });
   endgames = registerEndgames({ app, ipcMain, dialog, clipboard, getWindow: () => window,
     authorize: event => Boolean(window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame) });
+  ipcMain.on('workspace:reload', event => {
+    if (window && event.sender === window.webContents && event.senderFrame === event.sender.mainFrame) event.sender.reload();
+  });
   const engines = registerEngineIpc({ app, ipcMain, dialog });
   registerKindlePlayIpc({ ipcMain, controller: createKindlePlayController(app, engines.settings, { store: personalStudies.store }),
     authorize: event => Boolean(window && event.sender === window.webContents) });

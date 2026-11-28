@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { EngineSettings, EngineName } from './engine-types';
 import type { Color } from 'chessops/types';
 import type { EndgameAnnotation, EndgameOpponent } from './endgame-types';
@@ -16,13 +16,17 @@ export function EndgameColor({ label, value, onChange }: { label: string; value:
 export function EndgameOpponentFields({ value, onChange, disabled }: {
   value: EndgameOpponent; onChange: (value: EndgameOpponent) => void; disabled?: boolean;
 }) {
+  const lastMaiaRating = useRef(value.rating ?? 1500);
   return <>
     <label>Opponent<select value={value.engine} disabled={disabled} onChange={event =>
-      onChange(event.target.value === 'maia' ? { engine: 'maia', rating: 1500 } : { engine: 'stockfish', rating: null })}>
+      onChange(event.target.value === 'maia' ? { engine: 'maia', rating: lastMaiaRating.current } : { engine: 'stockfish', rating: null })}>
       <option value="stockfish">Stockfish</option><option value="maia">Maia</option>
     </select></label>
     {value.engine === 'maia' && <label>Maia strength<select value={value.rating ?? 1500} disabled={disabled}
-      onChange={event => onChange({ engine: 'maia', rating: Number(event.target.value) })}>
+      onChange={event => {
+        lastMaiaRating.current = Number(event.target.value);
+        onChange({ engine: 'maia', rating: lastMaiaRating.current });
+      }}>
       {Array.from({ length: 21 }, (_, i) => 600 + 100 * i).map(rating => <option key={rating}>{rating}</option>)}
     </select></label>}
   </>;
@@ -49,4 +53,26 @@ export function useEngineAvailability(active: boolean, engine: EngineName) {
     return () => { alive = false; };
   }, [active, engine]);
   return settings;
+}
+
+export interface EndgameLeaveGuard {
+  status(): 'ready' | 'unsaved' | 'busy';
+  pause?(): void;
+}
+
+export function EndgameDiscardDialog({ onCancel, onDiscard }: { onCancel: () => void; onDiscard: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return <dialog ref={dialog} aria-label="Unsaved Endgames changes" onCancel={event => { event.preventDefault(); onCancel(); }}>
+    <h2>Unsaved changes</h2>
+    <p>Return to the current position to finish editing or retry the save.</p>
+    <div className="endgame-actions">
+      <button autoFocus onClick={onCancel}>Keep editing</button>
+      <button onClick={onDiscard}>Discard and leave</button>
+    </div>
+  </dialog>;
 }

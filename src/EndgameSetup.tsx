@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { makePiece, parseFen } from 'chessops/fen';
 import { parseSquare } from 'chessops/util';
 import type { Color } from 'chessops/types';
 import type { Key } from '@lichess-org/chessground/types';
-import { EndgameBoard, drawingHelp } from './EndgameBoard';
+import { EndgameBoard, drawingHelp, endgamePieceDragType } from './EndgameBoard';
 import { EndgameColor, EndgameOpponentFields, emptyEndgameAnnotation } from './EndgameControls';
 import { editEndgameBoard, EMPTY_ENDGAME_FEN, validateEndgameFen } from './endgame-position.mjs';
 import type { EndgameDraft, EndgameOpponent, EndgameShape } from './endgame-types';
@@ -26,7 +26,8 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
   const [tool, setTool] = useState<string>('move');
   const [shapes, setShapes] = useState<EndgameShape[]>(initial.annotation?.shapes ?? []);
   const [notice, setNotice] = useState('');
-  const checked = validateEndgameFen(text);
+  const board = useRef<HTMLDivElement>(null);
+  const checked = useMemo(() => validateEndgameFen(text), [text]);
   const [, turn, rights, ep, half, full] = fen.split(' ');
   const humanColor = followTurn ? turn === 'b' ? 'black' : 'white' : human ?? 'white';
 
@@ -51,6 +52,7 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
   return <section aria-label="Set up endgame" className="endgame-layout">
     <div>
       <EndgameBoard fen={fen} orientation={orientation} active={active && !busy} free shapes={shapes} onShapes={draw}
+        boardRef={board} onDropPiece={(square, piece) => edit(editEndgameBoard(fen, { [square]: piece }))}
         onMove={tool === 'move' ? move : undefined} onPlace={tool !== 'move' ? square => edit(editEndgameBoard(fen, { [square]: tool === 'remove' ? null : tool })) : undefined} />
       <div className="endgame-actions">
         <button onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>Flip board</button>
@@ -64,10 +66,18 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
       <label>Title<input maxLength={120} value={title} onChange={event => { onDirty(); setTitle(event.target.value); }} disabled={busy} /></label>
       <div className="endgame-palette" role="group" aria-label="Piece palette">
         {palette.map(({ piece, glyph, label }) => <button key={piece} aria-label={label} aria-pressed={tool === piece}
-          title={label} disabled={busy} onClick={() => setTool(piece)}>{glyph}</button>)}
+          title={label} disabled={busy} draggable={!busy}
+          onDragStart={event => { event.dataTransfer.setData(endgamePieceDragType, piece); event.dataTransfer.effectAllowed = 'copy'; }}
+          onClick={event => {
+            setTool(piece);
+            if (event.detail === 0) requestAnimationFrame(() => board.current?.focus());
+          }}>{glyph}</button>)}
       </div>
       <div className="endgame-actions"><button aria-pressed={tool === 'move'} onClick={() => setTool('move')}>Move pieces</button>
-        <button aria-pressed={tool === 'remove'} onClick={() => setTool('remove')}>Remove piece</button></div>
+        <button aria-pressed={tool === 'remove'} onClick={event => {
+          setTool('remove');
+          if (event.detail === 0) requestAnimationFrame(() => board.current?.focus());
+        }}>Remove piece</button></div>
       <div className="endgame-fields-row">
         <EndgameColor label="Side to move" value={turn === 'b' ? 'black' : 'white'} onChange={color => field(1, color[0])} />
         <EndgameColor label="Play as" value={humanColor} onChange={color => { onDirty(); setFollowTurn(false); setHuman(color); }} />

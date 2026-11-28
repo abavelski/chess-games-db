@@ -12,7 +12,7 @@ export interface EndgameHeader extends Omit<EndgameDraft, 'annotation'> {
   id: string; revision: number; createdAt: string; updatedAt: string;
   state: 'unfinished' | 'finished' | 'abandoned'; result: PieceGameOutcome['result']; reason: string | null;
 }
-export interface EndgameSummary extends EndgameHeader { plyCount: number; lastEngine: EngineName | null; lastRating: number | null }
+export interface EndgameSummary extends EndgameHeader { plyCount: number; lastPlayedAt: string; lastEngine: EngineName | null; lastRating: number | null }
 export interface EndgameMove { ply: number; uci: string; actor: 'human' | 'engine'; engine: EngineName | null; rating: number | null; createdAt: string }
 export interface EndgameAttempt extends EndgameHeader {
   moves: EndgameMove[]; annotations: Record<number, EndgameAnnotation | undefined>; sans: string[]; tailFen: string;

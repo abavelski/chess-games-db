@@ -5,12 +5,12 @@ import { appendMove, replayPosition } from './analysis.mjs';
 import { pieceGameOutcome } from './piece-game.mjs';
 import { createEndgameSession } from './endgame-session.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
-import { colorName, EndgameOpponentFields, opponentName, PromotionPicker, useEngineAvailability } from './EndgameControls';
+import { colorName, EndgameOpponentFields, opponentName, PromotionPicker, useEngineAvailability, type EndgameLeaveGuard } from './EndgameControls';
 import type { EndgameAttempt } from './endgame-types';
 
 export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
   initial: EndgameAttempt; active: boolean; onAnalyse: (saved: EndgameAttempt) => void;
-  onGuard: (guard: (() => boolean) | null) => void;
+  onGuard: (guard: EndgameLeaveGuard | null) => void;
 }) {
   const [session] = useState(() => createEndgameSession(initial, window.endgames, window.chessEngine));
   const state = useSyncExternalStore(session.subscribe, session.snapshot);
@@ -33,11 +33,12 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
     if (!active) { session.pause(); setPromotion(undefined); }
   }, [active, session]);
   useLayoutEffect(() => {
-    onGuard(() => {
-      const snapshot = session.snapshot();
-      if (snapshot.busy || snapshot.failedWrite) return false;
-      session.pause();
-      return true;
+    onGuard({
+      status: () => {
+        const snapshot = session.snapshot();
+        return snapshot.busy ? 'busy' : snapshot.failedWrite ? 'unsaved' : 'ready';
+      },
+      pause: session.pause,
     });
     return () => onGuard(null);
   }, [onGuard, session]);
@@ -84,7 +85,7 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
       {saved.state === 'unfinished' && <>
         <div className="endgame-fields-row"><EndgameOpponentFields value={opponent} onChange={session.setOpponent} disabled={failedWrite} /></div>
         {settings && !(opponent.engine === 'maia' ? settings.maiaAvailable : settings.stockfishAvailable) &&
-          <p className="endgame-help">{opponentName(opponent)} is unavailable. Configure it in the app’s engine settings.</p>}
+          <p className="endgame-help">{opponentName(opponent)} is unavailable. Follow the local engine installation guide to configure it.</p>}
         <div className="endgame-actions">
           {playing ? <button onClick={() => { session.pause(); setPromotion(undefined); }}>Pause</button> :
             <button disabled={busy || failedWrite} onClick={session.resume}>Resume</button>}

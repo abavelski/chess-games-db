@@ -80,7 +80,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | EG-04 commit; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
 | EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | DONE | EG-05 commit; 4 session controller tests, build, engine desktop smoke and Endgames desktop smoke passed; verified engine switching, per-ply provenance, markings and underpromotion. |
 | EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | DONE | EG-06 commit; build, Endgames review/export smoke, personal studies desktop smoke, Games desktop smoke and engine desktop smoke passed. |
-| EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | TODO | — |
+| EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | DONE | EG-07 commit; build, targeted storage/engine/controller tests, Endgames and Personal Studies desktop smoke, and VITE_HIDE_MENU=endgames build/smoke passed. Verified reload, hidden input/play, minimum dimensions and archive/studies isolation. |
 | EG-08 | End-to-end release verification | EG-01–07 | TODO | — |
 
 ### EG-01 — Root setup, replay and outcome contract
@@ -147,7 +147,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-07 — Lifecycle, errors, UX and isolation
 
-**Status: TODO.** Files WorkspaceRoot.tsx, main/preload close handling, endgame UI/controller, styles, shared engine callers.
+**Status: DONE.** Files WorkspaceRoot.tsx, main/preload close handling, endgame UI/controller, styles, shared engine callers.
 
 - Audit every transition for cancellation, focus and write ordering (hidden pane, list, setup, analysis, resume, delete, app close, renderer reload, engine configuration changed). Reuse/generalize existing personal-studies:leave and beforeunload pattern if needed; don't break My Studies unsaved change dialog. Guard pending writes/dirty annotation or setup drafts on close/navigation with retry/save/discard as applicable. Cancel search before switching owner; hidden panes have no keyboard shortcuts or engine requests. Late cancellation cannot cancel another workspace's active analysis.
 - Accessible labels, visible focus, status/alerts, keyboard piece placement, promotion focus, board responsive sizing at minimum Electron window (920×650), no clipped controls, no interference with archive filters/review. Error paths: storage unavailable, conflicting revision, missing/unconfigured engine, invalid FEN, timeout/invalid response, deletion conflict. No secrets/paths leaked in logs beyond existing policy. No new background service.

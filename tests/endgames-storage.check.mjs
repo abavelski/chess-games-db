@@ -90,3 +90,15 @@ test('bad schema or non-SQLite files are left intact', t => {
   assert.throws(() => store.open(), /Unsupported/);
   assert.equal(readFileSync(path).length, 0);
 });
+
+test('rejects damaged actor history and inconsistent saved outcomes', t => {
+  const { store } = fixture(t);
+  const root = store.create(draft);
+  const saved = move(store, root, 'e8d7', 'engine', {engine: 'maia', rating: 1500});
+  const database = store.open();
+  database.prepare("UPDATE attempt_moves SET actor='human' WHERE attemptId=?").run(saved.id);
+  assert.throws(() => store.get(saved.id), /history is damaged/);
+  database.prepare("UPDATE attempt_moves SET actor='engine' WHERE attemptId=?").run(saved.id);
+  database.prepare("UPDATE attempts SET result='1-0' WHERE id=?").run(saved.id);
+  assert.throws(() => store.get(saved.id), /history is damaged/);
+});

@@ -39,23 +39,31 @@ export function chooseMaiaMove(current, candidates, random = Math.random) {
   return replayPosition(current.initialFen, [...current.moves, move]);
 }
 
-export function pieceGameOutcome(current) {
-  const position = current.position;
-  if (position.isCheckmate()) return { result: current.turn === 'white' ? '0-1' : '1-0', reason: 'checkmate', claim: null };
+export function countPieceGamePosition(position, occurrences) {
+  const key = makeFen(position.toSetup(), { epd: true });
+  const repetitions = (occurrences.get(key) ?? 0) + 1;
+  occurrences.set(key, repetitions);
+  return repetitions;
+}
+
+export function pieceGameOutcomeAt(position, repetitions) {
+  if (position.isCheckmate()) return { result: position.turn === 'white' ? '0-1' : '1-0', reason: 'checkmate', claim: null };
   if (position.isStalemate()) return { result: '1/2-1/2', reason: 'stalemate', claim: null };
   if (position.isInsufficientMaterial()) return { result: '1/2-1/2', reason: 'insufficient material', claim: null };
   if (position.halfmoves >= 150) return { result: '1/2-1/2', reason: '75-move rule', claim: null };
-  const repeated = new Map();
-  const replay = Chess.fromSetup(parseFen(current.initialFen).unwrap()).unwrap();
-  const count = () => {
-    const key = makeFen(replay.toSetup()).split(' ').slice(0, 4).join(' ');
-    repeated.set(key, (repeated.get(key) ?? 0) + 1);
-    return repeated.get(key);
-  };
-  let repetitions = count();
-  for (const uci of current.moves) { replay.play(parseUci(uci)); repetitions = count(); }
   if (repetitions >= 5) return { result: '1/2-1/2', reason: 'fivefold repetition', claim: null };
   return { result: '*', reason: null, claim: repetitions >= 3 ? 'threefold repetition' : position.halfmoves >= 100 ? '50-move rule' : null };
+}
+
+export function pieceGameOutcome(current) {
+  const occurrences = new Map();
+  const replay = Chess.fromSetup(parseFen(current.initialFen).unwrap()).unwrap();
+  let repetitions = countPieceGamePosition(replay, occurrences);
+  for (const uci of current.moves) {
+    replay.play(parseUci(uci));
+    repetitions = countPieceGamePosition(replay, occurrences);
+  }
+  return pieceGameOutcomeAt(current.position, repetitions);
 }
 
 export function pieceGameResult(current) {

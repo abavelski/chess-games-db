@@ -3,12 +3,13 @@ import { parseFen, makeFen } from 'chessops/fen';
 import { parseUci, makeUci } from 'chessops/util';
 import { makeSanAndPlay } from 'chessops/san';
 
-export function replayPosition(initialFen, moves) {
+export function replayPosition(initialFen, moves, beforeMove) {
   const position = Chess.fromSetup(parseFen(initialFen).unwrap()).unwrap();
   const sans = [];
-  for (const uci of moves) {
+  for (const [index, uci] of moves.entries()) {
     const move = parseUci(uci);
     if (!move || !position.isLegal(move)) throw new Error(`Illegal analysis move: ${uci}`);
+    beforeMove?.(position, move, index);
     sans.push(makeSanAndPlay(position, move));
   }
   return { initialFen, moves: [...moves], fen: makeFen(position.toSetup()), turn: position.turn, sans, position };

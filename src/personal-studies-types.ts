@@ -14,7 +14,6 @@ export interface PersonalStudiesAPI {
  copyPgn(request:{id:string;mode:'saved'|'draft';pgn?:string}):Promise<boolean>;
  savePgn(request:{id:string;mode:'saved'|'draft';pgn?:string}):Promise<{canceled:boolean}>;
  openPgn():Promise<{canceled:boolean;pgn?:string}>;
- onCloseRequest(callback:()=>void):()=>void;
  status(): Promise<{path: string; schemaVersion: number}>;
  list(request?: StudyQuery): Promise<{rows: Omit<Study,'pgn'>[]; total: number; offset: number; limit: number}>;
  get(request: {id: string}): Promise<Study>;

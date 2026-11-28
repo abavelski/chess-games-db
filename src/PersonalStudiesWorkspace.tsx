@@ -25,8 +25,7 @@ export default function PersonalStudiesWorkspace({ active }: {active: boolean}) 
   const request=(event:Event)=>{if(blocked.current){event.preventDefault();leaveRef.current((event as CustomEvent<()=>void>).detail);}};
   const unload=(event:BeforeUnloadEvent)=>{if(blocked.current){event.preventDefault();event.returnValue='';}};
   window.addEventListener('personal-studies:leave',request);window.addEventListener('beforeunload',unload);
-  const off=window.personalStudies.onCloseRequest(()=>leaveRef.current(()=>window.close()));
-  return()=>{window.removeEventListener('personal-studies:leave',request);window.removeEventListener('beforeunload',unload);off();};
+  return()=>{window.removeEventListener('personal-studies:leave',request);window.removeEventListener('beforeunload',unload);};
  },[]);
  const generation=useRef(0);
  const refresh=useCallback(async()=>{const current=++generation.current;try {const result=await window.personalStudies.list(query);if(current===generation.current)setPage(result);}catch(e){if(current===generation.current)setError(String(e));}},[query]);

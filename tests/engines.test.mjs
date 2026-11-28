@@ -146,3 +146,23 @@ test('completion exposes a legal bestmove on an arbitrary Black root', async () 
     validateRequest({ ...request('legal'), initialFen, moves: [final.bestMove] });
   } finally { manager.close(); }
 });
+
+test('configuration changes terminate only current requests with a retryable update', async () => {
+  const events = [];
+  const settings = { stockfishPath: process.execPath };
+  const manager = new EngineManager(settings, event => events.push(event), fake);
+  try {
+    manager.analyze(request('completed'));
+    await manager.queues.get('stockfish');
+    manager.analyze(request('interrupted'));
+    manager.configure(settings);
+    await manager.queues.get('stockfish');
+    assert.equal(events.filter(event => event.id === 'completed' && event.status === 'error').length, 0);
+    assert.deepEqual(events.filter(event => event.id === 'interrupted'), [{
+      id: 'interrupted', engine: 'stockfish', status: 'error', error: 'Engine settings changed. Request a fresh search.',
+    }]);
+    manager.analyze(request('retry'));
+    await manager.queues.get('stockfish');
+    assert.equal(events.at(-1).status, 'complete');
+  } finally { manager.close(); }
+});

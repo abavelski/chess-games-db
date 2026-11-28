@@ -1,4 +1,4 @@
- .endgames-workspace {
+.endgames-workspace {
   max-width: 1450px;
   margin: auto;
   padding: clamp(.8rem, 2vw, 1.5rem);
@@ -61,6 +61,7 @@
   height: max(445px, calc(100vh - 135px));
 
   .endgame-review-board { display: flex; gap: .35rem; }
+  .evaluation-bar { flex: 0 0 25px; }
   .endgame-board-surface { position: relative; min-width: 0; flex: 1; }
   .board-resize-handle { padding: 0; }
   .endgame-review-details { max-height: 100%; overflow: auto; padding: .2rem .35rem; }
