@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, DatabaseBackup, Plus } from 'lucide-react';
 import { EndgameAnalysis } from './EndgameAnalysis';
 import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
@@ -102,40 +103,41 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   }
 
   return <main className="endgames-workspace" aria-label="Endgames">
-    <header><h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
-      {screen.mode !== 'list' && <button disabled={busy} onClick={back}>Back to attempts</button>}
+    <header className="workspace-heading"><h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
+      {screen.mode !== 'list' && <button type="button" className="secondary-button" disabled={busy} onClick={back}><ArrowLeft size={16} aria-hidden="true" />Back to attempts</button>}
     </header>
-    {error && <p role="alert" className="engine-error">{error}</p>}
+    {error && <p role="alert" className="notice error">{error}</p>}
     {screen.mode === 'list' && <>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p className="notice endgame-feedback" role="status">{notice}</p>}
       <div className="endgame-actions">
-        <button disabled={busy} onClick={() => setup(fresh)}>New position</button>
-        <button disabled={busy} onClick={() => void action(async () => {
+        <button type="button" className="primary-button" disabled={busy} onClick={() => setup(fresh)}><Plus size={16} aria-hidden="true" />New position</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => void action(async () => {
           if (!(await window.endgames.backup()).canceled) setNotice('Endgames backup saved.');
-        })}>Back up Endgames</button>
-        {error && <button disabled={busy} onClick={() => void action(refresh)}>Retry list</button>}
+        })}><DatabaseBackup size={16} aria-hidden="true" />Back up Endgames</button>
+        {error && <button type="button" className="secondary-button" disabled={busy} onClick={() => void action(refresh)}>Retry list</button>}
       </div>
-      {!page && !error && <p role="status">Loading attempts…</p>}
-      {page?.total === 0 && <p>No saved attempts yet.</p>}
-      <ul className="endgame-attempts">{page?.rows.map(row => <li key={row.id}>
+      {!page && !error && <p className="workspace-empty" role="status">Loading attempts…</p>}
+      {page?.total === 0 && <p className="workspace-empty">No saved attempts yet.</p>}
+      <ul className="endgame-attempts">{page?.rows.map(row => <li className="workspace-card" key={row.id}>
         <div className="endgame-thumbnail"><EndgameBoard fen={row.initialFen} orientation={row.humanColor} active={false} thumbnail /></div>
-        <div><button className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button>
+        <div className="endgame-attempt-details"><h3><button type="button" className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button></h3>
           <p><time dateTime={row.lastPlayedAt}>{new Date(row.lastPlayedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
-          <p>{row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result} · {opponentName({
+          <p><span className="eco-tag">{row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span> {opponentName({
             engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
           })}</p>
         </div>
         <div className="endgame-actions">
-          <button disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
-          {row.state === 'unfinished' && <button disabled={busy} onClick={() => open(row.id, 'play')}>Resume</button>}
-          <button disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating })}>Play again</button>
-          <button disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
+          {row.state === 'unfinished' && <button type="button" className="primary-button" disabled={busy} onClick={() => open(row.id, 'play')}>Resume</button>}
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating })}>Play again</button>
+          <button type="button" className="subtle-button endgame-danger" disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>
         </div>
       </li>)}</ul>
-      {page && page.total > pageSize && <div className="endgame-actions" aria-label="Attempt pages">
-        <button disabled={busy || offset === 0} onClick={() => setOffset(offset - pageSize)}>Previous page</button>
-        <button disabled={busy || offset + pageSize >= page.total} onClick={() => setOffset(offset + pageSize)}>Next page</button>
-      </div>}
+      {page && page.total > pageSize && <nav className="pagination" aria-label="Attempt pages">
+        <button type="button" className="secondary-button" disabled={busy || offset === 0} onClick={() => setOffset(offset - pageSize)}>Previous page</button>
+        <span>Page {Math.floor(offset / pageSize) + 1} of {Math.ceil(page.total / pageSize)}</span>
+        <button type="button" className="secondary-button" disabled={busy || offset + pageSize >= page.total} onClick={() => setOffset(offset + pageSize)}>Next page</button>
+      </nav>}
     </>}
     {screen.mode === 'setup' && <EndgameSetup initial={screen.initial} active={active} busy={busy}
       onDirty={() => { dirty.current = true; }} onStart={draft => void action(async () => {
@@ -148,10 +150,10 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     {screen.mode === 'analysis' && <EndgameAnalysis key={screen.saved.id} initial={screen.saved} active={active && !busy} onGuard={registerGuard}
       onResume={saved => open(saved.id, 'play')} />}
     {active && pendingLeave && <EndgameDiscardDialog onCancel={() => setPendingLeave(null)} onDiscard={discardAndLeave} />}
-    {confirmDelete && <dialog ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
+    {confirmDelete && <dialog className="workspace-dialog endgame-dialog" ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>
-      <div className="endgame-actions"><button autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>
-        <button disabled={busy} onClick={() => void action(async () => {
+      <div className="workspace-dialog-actions"><button type="button" className="secondary-button" autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>
+        <button type="button" className="primary-button endgame-danger" disabled={busy} onClick={() => void action(async () => {
           setConfirmDelete(null);
           await window.endgames.delete({ id: confirmDelete.id, expectedRevision: confirmDelete.revision });
           await refresh();

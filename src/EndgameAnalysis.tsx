@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { LichessFlipIcon } from './icons/LichessFlipIcon';
 import { castlingSide } from 'chessops/chess';
 import { kingCastlesTo, makeSquare, parseSquare, parseUci } from 'chessops/util';
 import type { Color } from 'chessops/types';
@@ -8,12 +9,12 @@ import { endgamePgn } from '../lib/endgames/pgn.mjs';
 import { appendMove, replayPosition } from './analysis.mjs';
 import { sameEndgameAnnotation } from './endgame-session.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
+import { EndgameBoardLayout } from './EndgameBoardLayout';
 import { emptyEndgameAnnotation, EndgameDiscardDialog, PromotionPicker, type EndgameLeaveGuard, type PromotionRole } from './EndgameControls';
 import { EnginePanel, EvaluationBar, readReviewPreferences } from './EnginePanel';
 import { ReviewMoves } from './ReviewMoves';
 import { reviewPgn } from './pgn.mjs';
 import { useEngineAnalysis } from './useEngineAnalysis';
-import { useBoardResize } from './useBoardResize';
 import type { EndgameAnnotation, EndgameAttempt } from './endgame-types';
 
 const preferencesKey = 'endgame-analysis-v1';
@@ -39,7 +40,6 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   const [prefs] = useState(() => readReviewPreferences(preferencesKey));
   const [display, setDisplay] = useState(prefs.display);
   const [options, setOptions] = useState({ stockfish: false, maia: false, lines: prefs.lines, maiaLines: prefs.maiaLines, rating: prefs.rating, revision: 0 });
-  const resize = useBoardResize('endgame-review-board-size-v1');
 
   const mainline = useMemo(() => saved.moves.map(move => move.uci), [saved.moves]);
   const score = useMemo(() => reviewPgn(endgamePgn(saved, { scoreOnly: true })), [saved]);
@@ -148,34 +148,28 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   }
   const flip = () => setOrientation(value => value === 'white' ? 'black' : 'white');
 
-  return <section className="endgame-layout endgame-review" aria-label="Endgame analysis" ref={resize.workspace}>
-    <div ref={resize.board as React.Ref<HTMLDivElement>}>
-      <div className={'endgame-review-board' + (resize.resizing ? ' resizing-board' : '')}>
-        <div className="endgame-board-surface">
-          <EndgameBoard fen={fen} current={current} active={active}
-            orientation={orientation} shapes={variation ? undefined : annotation.shapes} autoShapes={arrows}
-            onMove={!saving && !pending && !promotion ? move : undefined}
-            onShapes={editable && !promotion ? shapes => annotate({ shapes }) : undefined} />
-          <button {...resize.handle} className="board-resize-handle" title="Drag to resize board. Double-click to reset." />
-        </div>
-        {display.bar && options.stockfish && <EvaluationBar state={engines.stockfish} enabled={active} flipped={orientation === 'black'} />}
+  return <EndgameBoardLayout label="Endgame analysis"
+    board={<EndgameBoard fen={fen} current={current} active={active}
+      orientation={orientation} shapes={variation ? undefined : annotation.shapes} autoShapes={arrows}
+      onMove={!saving && !pending && !promotion ? move : undefined}
+      onShapes={editable && !promotion ? shapes => annotate({ shapes }) : undefined} />}
+    evaluation={display.bar && options.stockfish &&
+      <EvaluationBar state={engines.stockfish} enabled={active} flipped={orientation === 'black'} />}
+    footer={<div className="endgame-fields">
+      <div className="endgame-actions" aria-label="Move navigation">
+        <button type="button" className="secondary-button" disabled={ply === 0 && !variation} onClick={() => navigate(0)}>First</button>
+        <button type="button" className="secondary-button" disabled={ply === 0 && !variation} onClick={() => navigate(ply - 1)}>Previous</button>
+        <button type="button" className="secondary-button" disabled={ply === mainline.length && !variation} onClick={() => navigate(ply + 1)}>Next</button>
+        <button type="button" className="secondary-button" disabled={ply === mainline.length && !variation} onClick={() => navigate(mainline.length)}>Last</button>
+        <button type="button" className="secondary-button" onClick={flip}><LichessFlipIcon />Flip board</button>
       </div>
-      <div className="endgame-fields" ref={resize.footer}>
-        <div className="endgame-actions" aria-label="Move navigation">
-          <button disabled={ply === 0 && !variation} onClick={() => navigate(0)}>First</button>
-          <button disabled={ply === 0 && !variation} onClick={() => navigate(ply - 1)}>Previous</button>
-          <button disabled={ply === mainline.length && !variation} onClick={() => navigate(ply + 1)}>Next</button>
-          <button disabled={ply === mainline.length && !variation} onClick={() => navigate(mainline.length)}>Last</button>
-          <button onClick={flip}>Flip board</button>
-        </div>
-        {promotion && <PromotionPicker first={promotionRef} onChoose={role => move(promotion.from, promotion.to, role)} onCancel={() => setPromotion(undefined)} />}
-        <p role="status">{variation ? 'Unsaved variation · ' + current.sans.slice(ply).join(' ') : 'Recorded ply ' + ply + ' of ' + mainline.length}</p>
-        {variation && <button onClick={() => navigate(ply)}>Return to played line</button>}
-        <p className="endgame-help">{drawingHelp}</p>
-      </div>
-    </div>
-    <div className="endgame-review-details endgame-fields">
-      <p>{saved.state === 'unfinished' ? 'In progress' : saved.state === 'abandoned' ? 'Practice ended' : saved.result}{saved.reason ? ' · ' + saved.reason : ''}</p>
+      {promotion && <PromotionPicker first={promotionRef} onChoose={role => move(promotion.from, promotion.to, role)} onCancel={() => setPromotion(undefined)} />}
+      <p className="endgame-review-status" role="status">{variation ? 'Unsaved variation · ' + current.sans.slice(ply).join(' ') : 'Recorded ply ' + ply + ' of ' + mainline.length}</p>
+      {variation && <button type="button" className="secondary-button" onClick={() => navigate(ply)}>Return to played line</button>}
+      <p className="endgame-help">{drawingHelp}</p>
+    </div>}>
+    <div className="results-panel endgame-review-details endgame-fields">
+      <p className="endgame-review-status">{saved.state === 'unfinished' ? 'In progress' : saved.state === 'abandoned' ? 'Practice ended' : saved.result}{saved.reason ? ' · ' + saved.reason : ''}</p>
       <div className="endgame-transcript">
         <ReviewMoves tokens={score.tokens} path={variation ? '' : paths[ply]} ready={!saving && !pending} onSelect={path => navigate(paths.indexOf(path))} />
         {!mainline.length && <p>No recorded moves.</p>}
@@ -183,32 +177,32 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
       {active && <EnginePanel options={options} setOptions={setOptions} display={display} setDisplay={setDisplay} states={engines}
         position={current} onPreview={explore} onFlip={flip} canFlip preferencesKey={preferencesKey} endgame />}
       {!variation && <div className="endgame-fields">
-        <label>Position note<textarea rows={2} maxLength={4000} value={note ?? annotation.note} disabled={!editable}
+        <label className="field"><span>Position note</span><textarea rows={2} maxLength={4000} value={note ?? annotation.note} disabled={!editable}
           onChange={event => setNote(event.target.value)} /></label>
         <div className="endgame-actions">
-          <button disabled={!editable || !dirty} onClick={() => annotate({})}>Save note</button>
-          <button disabled={!editable || !annotation.shapes.length} onClick={() => annotate({ shapes: [] })}>Clear drawings</button>
+          <button type="button" className="primary-button" disabled={!editable || !dirty} onClick={() => annotate({})}>Save note</button>
+          <button type="button" className="secondary-button" disabled={!editable || !annotation.shapes.length} onClick={() => annotate({ shapes: [] })}>Clear drawings</button>
           {ply > 0 && ([['?', 2], ['??', 4]] as const).map(([text, nag]) =>
-            <button key={nag} disabled={!editable} aria-label={nag === 2 ? 'Mark mistake (?)' : 'Mark blunder (??)'} aria-pressed={annotation.nags.includes(nag)}
+            <button type="button" className="secondary-button" key={nag} disabled={!editable} aria-label={nag === 2 ? 'Mark mistake (?)' : 'Mark blunder (??)'} aria-pressed={annotation.nags.includes(nag)}
               onClick={() => annotate({ nags: [...annotation.nags.filter(value => value !== 2 && value !== 4), ...(annotation.nags.includes(nag) ? [] : [nag])] })}>{text}</button>)}
         </div>
       </div>}
       {saving && <p role="status">Saving annotation…</p>}
-      {error && <p role="alert" className="engine-error">{error}</p>}
+      {error && <p role="alert" className="notice error">{error}</p>}
       {pending && <div className="endgame-actions">
-        <button disabled={saving} onClick={() => void save(pending, true)}>Retry save</button>
-        <button disabled={saving} onClick={() => void save(pending, false, true)}>Reload saved attempt</button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={() => void save(pending, true)}>Retry save</button>
+        <button type="button" className="secondary-button" disabled={saving} onClick={() => void save(pending, false, true)}>Reload saved attempt</button>
       </div>}
       <div className="endgame-actions">
-        <button onClick={() => void fileAction(() => navigator.clipboard.writeText(fen), 'FEN copied.')}>Copy FEN</button>
-        <button onClick={() => void fileAction(() => window.endgames.copyPgn({ id: saved.id }), 'PGN copied.')}>Copy PGN</button>
-        <button onClick={() => void fileAction(() => window.endgames.exportPgn({ id: saved.id }), 'PGN exported.')}>Export PGN</button>
+        <button type="button" className="secondary-button" onClick={() => void fileAction(() => navigator.clipboard.writeText(fen), 'FEN copied.')}>Copy FEN</button>
+        <button type="button" className="secondary-button" onClick={() => void fileAction(() => window.endgames.copyPgn({ id: saved.id }), 'PGN copied.')}>Copy PGN</button>
+        <button type="button" className="secondary-button" onClick={() => void fileAction(() => window.endgames.exportPgn({ id: saved.id }), 'PGN exported.')}>Export PGN</button>
         {!variation && ply === mainline.length && saved.state === 'unfinished' &&
-          <button disabled={saving || !!pending} onClick={() => beforePositionChange(() => onResume(saved))}>Resume</button>}
+          <button type="button" className="primary-button" disabled={saving || !!pending} onClick={() => beforePositionChange(() => onResume(saved))}>Resume</button>}
       </div>
-      {message && <p role="status">{message}</p>}
+      {message && <p className="notice endgame-feedback" role="status">{message}</p>}
       {active && leavePosition && <EndgameDiscardDialog onCancel={() => setLeavePosition(null)}
         onDiscard={() => { setLeavePosition(null); setNote(undefined); leavePosition(); }} />}
     </div>
-  </section>;
+  </EndgameBoardLayout>;
 }

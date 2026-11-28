@@ -1,0 +1,13 @@
+@use '../node_modules/@lichess-org/pgn-viewer/scss/_chessground.cburnett.css';
+
+// Apply the same embedded SVGs to accessible palette icons inside a cg-wrap.
+.chess-piece-icon {
+  @extend piece;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}

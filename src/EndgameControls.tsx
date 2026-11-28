@@ -8,7 +8,7 @@ export const colorName = (color: Color) => color === 'white' ? 'White' : 'Black'
 export const opponentName = ({ engine, rating }: EndgameOpponent) => engine === 'maia' ? 'Maia ' + rating : 'Stockfish';
 
 export function EndgameColor({ label, value, onChange }: { label: string; value: Color; onChange: (value: Color) => void }) {
-  return <label>{label}<select value={value} onChange={event => onChange(event.target.value as Color)}>
+  return <label className="field"><span>{label}</span><select value={value} onChange={event => onChange(event.target.value as Color)}>
     <option value="white">White</option><option value="black">Black</option>
   </select></label>;
 }
@@ -18,11 +18,11 @@ export function EndgameOpponentFields({ value, onChange, disabled }: {
 }) {
   const lastMaiaRating = useRef(value.rating ?? 1500);
   return <>
-    <label>Opponent<select value={value.engine} disabled={disabled} onChange={event =>
+    <label className="field"><span>Opponent</span><select value={value.engine} disabled={disabled} onChange={event =>
       onChange(event.target.value === 'maia' ? { engine: 'maia', rating: lastMaiaRating.current } : { engine: 'stockfish', rating: null })}>
       <option value="stockfish">Stockfish</option><option value="maia">Maia</option>
     </select></label>
-    {value.engine === 'maia' && <label>Maia strength<select value={value.rating ?? 1500} disabled={disabled}
+    {value.engine === 'maia' && <label className="field"><span>Maia strength</span><select value={value.rating ?? 1500} disabled={disabled}
       onChange={event => {
         lastMaiaRating.current = Number(event.target.value);
         onChange({ engine: 'maia', rating: lastMaiaRating.current });
@@ -37,10 +37,10 @@ export type PromotionRole = 'queen' | 'rook' | 'bishop' | 'knight';
 export function PromotionPicker({ first, onChoose, onCancel }: {
   first: RefObject<HTMLButtonElement | null>; onChoose: (role: PromotionRole) => void; onCancel: () => void;
 }) {
-  return <div className="endgame-actions" role="group" aria-label="Choose promotion">
+  return <div className="endgame-actions endgame-promotion" role="group" aria-label="Choose promotion">
     {(['queen', 'rook', 'bishop', 'knight'] as const).map((role, i) =>
-      <button key={role} ref={i === 0 ? first : undefined} onClick={() => onChoose(role)}>{role}</button>)}
-    <button onClick={onCancel}>Cancel promotion</button>
+      <button type="button" className="secondary-button" key={role} ref={i === 0 ? first : undefined} onClick={() => onChoose(role)}>{role}</button>)}
+    <button type="button" className="secondary-button" onClick={onCancel}>Cancel promotion</button>
   </div>;
 }
 
@@ -67,12 +67,12 @@ export function EndgameDiscardDialog({ onCancel, onDiscard }: { onCancel: () => 
     element?.showModal();
     return () => element?.close();
   }, []);
-  return <dialog ref={dialog} aria-label="Unsaved Endgames changes" onCancel={event => { event.preventDefault(); onCancel(); }}>
+  return <dialog className="workspace-dialog endgame-dialog" ref={dialog} aria-label="Unsaved Endgames changes" onCancel={event => { event.preventDefault(); onCancel(); }}>
     <h2>Unsaved changes</h2>
     <p>Return to the current position to finish editing or retry the save.</p>
-    <div className="endgame-actions">
-      <button autoFocus onClick={onCancel}>Keep editing</button>
-      <button onClick={onDiscard}>Discard and leave</button>
+    <div className="workspace-dialog-actions">
+      <button type="button" className="secondary-button" autoFocus onClick={onCancel}>Keep editing</button>
+      <button type="button" className="primary-button endgame-danger" onClick={onDiscard}>Discard and leave</button>
     </div>
   </dialog>;
 }

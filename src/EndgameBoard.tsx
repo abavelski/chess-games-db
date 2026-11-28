@@ -117,7 +117,7 @@ export function EndgameBoard(props: Props) {
     ground.current?.set({ selected: keyboard.current });
   }
 
-  return <div className="endgame-board cg-wrap" ref={host} data-fen={fen}
+  return <div className="endgame-board review-board-viewport cg-wrap" ref={host} data-fen={fen}
     role={onPlace ? 'button' : 'group'} aria-label={onPlace ? 'Place piece on ' + keyboard.current : 'Endgame chessboard'}
     title={onPlace ? 'Arrow keys select a square. Enter places or removes the selected piece.' : undefined}
     tabIndex={onPlace && active ? 0 : undefined} onKeyDown={keyboardMove}

@@ -15,6 +15,7 @@ import { Path } from '@lichess-org/pgn-viewer/path';
 import { annotationShapes } from '@lichess-org/pgn-viewer/view/glyph';
 import { PgnBoard, type Viewer } from './PgnBoard';
 import { ReviewMoves } from './ReviewMoves';
+import { ReviewBoardFrame } from './ReviewBoardFrame';
 import { useBoardResize } from './useBoardResize';
 import { criticalNavigation, criticalReveal, criticalRevealStage } from './critical-positions.mjs';
 import { emptyPersonal, mergePersonal, personalPath, personalReviewTokens, updatePersonalComment, removePersonalMove } from './personal.mjs';
@@ -322,8 +323,12 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
     {favouriteError && <div role="alert" className="notice error">{favouriteError}</div>}
     {navigationWarning && <div role="status" className="notice position-navigation-notice">{navigationWarning}</div>}
     <div className={"review-workspace" + (resize.resizing ? " resizing-board" : "")} ref={resize.workspace}>
-      <section ref={resize.board} className={"review-board" + (article ? " opening-article-board" : "")} data-fen={position?.fen} aria-label={article ? 'Article study board' : 'Game review board'}>
-        <div className={"analysis-board-frame" + (display.bar && analysisOptions.stockfish ? " with-bar" : "")}><div className="review-board-surface"><PgnBoard ordinalPaths={sourceReview} pgn={merged.pgn} reviewPath={selectedPath.current} review initialPath={initialPath} canSelectPath={canSelectPath} onReady={onReady} onPathChange={onPathChange} configureBoard={configureBoard} /><button {...resize.handle} data-board-resize className="board-resize-handle" title="Drag to resize board. Double-click to reset." /></div>{display.bar && analysisOptions.stockfish && <EvaluationBar state={engines.stockfish} enabled={analysisOptions.stockfish} flipped={flipped} />}</div>
+      <section className={"review-board" + (article ? " opening-article-board" : "")} data-fen={position?.fen} aria-label={article ? 'Article study board' : 'Game review board'}>
+        <ReviewBoardFrame resize={resize} evaluation={display.bar && analysisOptions.stockfish &&
+          <EvaluationBar state={engines.stockfish} enabled={analysisOptions.stockfish} flipped={flipped} />}>
+          <PgnBoard ordinalPaths={sourceReview} pgn={merged.pgn} reviewPath={selectedPath.current} review initialPath={initialPath}
+            canSelectPath={canSelectPath} onReady={onReady} onPathChange={onPathChange} configureBoard={configureBoard} />
+        </ReviewBoardFrame>
 
         <div className="review-board-footer" ref={resize.footer}><div className="review-controls" role="group" aria-label="Move navigation">
           <button title="First position" aria-label="First position" disabled={!ready || !path} onClick={() => go('first')}><ChevronsLeft size={21} /></button>

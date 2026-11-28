@@ -26,7 +26,8 @@ export function validateEndgameFen(input) {
   const setup = parseFen(fields.join(' ')).unwrap();
   const { board } = setup;
   for (const color of ['white', 'black']) {
-    if (board.pieces(color, 'king').size() !== 1) return invalid('position', 'Place exactly one king of each color.');
+    if (board.pieces(color, 'king').size() !== 1)
+      return { kind: 'position', issue: 'king-count', error: 'Place exactly one king of each color.' };
     if (board[color].size() > 16 || board.pieces(color, 'pawn').size() > 8)
       return invalid('position', 'Use at most 16 pieces and eight pawns per side.');
   }
