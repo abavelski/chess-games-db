@@ -1,9 +1,11 @@
 import { app } from 'electron';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
+import { configureFakeEngines } from './fixtures/fake-engine-config.mjs';
 import { desktopTestDirectory, finishDesktopTest } from './fixtures/desktop-test.mjs';
 
 app.setPath('userData', desktopTestDirectory());
+configureFakeEngines(desktopTestDirectory(), { maiaFile: 'fake-playing-maia.mjs', stockfishFile: 'fake-playing-maia.mjs' });
 const root = '4k3/8/8/8/8/8/8/R3K3 b - - 7 42';
 
 async function smoke() {
@@ -14,7 +16,9 @@ async function smoke() {
     await import('../electron/main.mjs');
     const [, window] = await created;
     await once(window.webContents, 'did-finish-load');
-    const run = source => window.webContents.executeJavaScript(source);
+    const run = source => window.webContents.executeJavaScript(`(async () => {
+      try { return await (${source}); } catch (error) { throw Error(error.stack); }
+    })()`);
     await run(`(async () => {
       window.waitEndgames = async condition => {
         const end = Date.now() + 8000;
@@ -56,9 +60,9 @@ async function smoke() {
       egButton('Start practice').click();
       await waitEndgames(() => egButton('Back to attempts') && !egButton('Back to attempts').disabled && !egButton('Start practice'));
       egButton('Back to attempts').click();
-      await waitEndgames(() => egButton('Analyse'));
+      await waitEndgames(() => egButton('New position') && egButton('Analyse') && !egButton('Analyse').disabled);
       egButton('Analyse').click();
-      await waitEndgames(() => eg().querySelector('.endgame-board')?.dataset.fen === '${root}' && egButton('Back to attempts'));
+      await waitEndgames(() => eg().querySelector('.endgame-board')?.dataset.fen === '${root}' && egButton('Back to attempts') && !egButton('Back to attempts').disabled);
       egButton('Back to attempts').click();
       await waitEndgames(() => egButton('Play again'));
       egButton('Play again').click();
@@ -81,7 +85,83 @@ async function smoke() {
       await waitEndgames(() => !eg().closest('.workspace-pane').hidden);
     })()`);
     assert.equal(await run('endgames.list({}).then(page => page.total)'), 1);
-    console.log('Endgames setup desktop smoke passed.');
+    window.focus();
+    const squareClick = async (file, rank, button = 'left') => {
+      const point = await run(`(() => {
+        const board = eg().querySelector('cg-board').getBoundingClientRect();
+        return { x: Math.round(board.left + (${file} + 0.5) * board.width / 8),
+          y: Math.round(board.top + (8 - ${rank} + 0.5) * board.height / 8) };
+      })()`);
+      window.webContents.sendInputEvent({ type: 'mouseDown', button, clickCount: 1, ...point });
+      await new Promise(resolve => setTimeout(resolve, 45));
+      window.webContents.sendInputEvent({ type: 'mouseUp', button, clickCount: 1, ...point });
+      await new Promise(resolve => setTimeout(resolve, 40));
+    };
+    await run(`(async () => {
+      egButton('New position').click();
+      await waitEndgames(() => egButton('Start practice'));
+      egSet('Title', 'Mixed practice');
+      egSet('Position FEN', '${root}');
+      await waitEndgames(() => egInput('Play as').value === 'black');
+      egSet('Play as', 'white');
+      egSet('Opponent', 'maia');
+      await waitEndgames(() => egInput('Play as').value === 'white' && !egButton('Start practice').disabled);
+      egButton('Start practice').click();
+      const status = () => eg().querySelector('.endgame-play-status')?.textContent || '';
+      await waitEndgames(() => status().includes('Maia 1500 is thinking'));
+      egSet('Maia strength', '2200');
+      await waitEndgames(() => status().includes('Maia 2200 is thinking'));
+      egSet('Opponent', 'stockfish');
+      await waitEndgames(() => status().includes('Your turn'));
+      window.mixedId = (await endgames.list({})).rows.find(row => row.title === 'Mixed practice').id;
+      window.mixed = () => endgames.get({ id: mixedId });
+    })()`);
+    const first = await run('mixed()');
+    assert.equal(first.moves.length, 1);
+    assert.equal(first.moves[0].engine, 'stockfish');
+    assert.equal(first.moves[0].rating, null);
+    await run(`(async () => {
+      egSet('Opponent', 'maia');
+      await waitEndgames(async () => (await mixed()).engine === 'maia');
+      egSet('Maia strength', '2100');
+      await waitEndgames(async () => (await mixed()).rating === 2100);
+    })()`);
+    await squareClick(0, 1, 'right');
+    await run(`waitEndgames(async () => (await mixed()).annotations[1]?.shapes.length === 1)`);
+    await squareClick(0, 1);
+    await squareClick(0, 2);
+    await run(`waitEndgames(async () => (await mixed()).moves.length === 3)`);
+    const mixed = await run('mixed()');
+    assert.deepEqual(mixed.moves.map(move => [move.actor, move.engine, move.rating]), [
+      ['engine', 'stockfish', null], ['human', null, null], ['engine', 'maia', 2100],
+    ]);
+    await run(`(async () => {
+      egButton('Back to attempts').click();
+      await waitEndgames(() => egButton('New position'));
+      egButton('New position').click();
+      await waitEndgames(() => egButton('Start practice'));
+      egSet('Title', 'Underpromotion');
+      egSet('Position FEN', '7k/P7/8/8/8/8/8/7K w - - 0 25');
+      await waitEndgames(() => !egButton('Start practice').disabled);
+      egButton('Start practice').click();
+      await waitEndgames(() => eg().querySelector('.endgame-play-status')?.textContent === 'Your turn');
+    })()`);
+    await squareClick(0, 7); await squareClick(0, 8);
+    await run(`(async () => {
+      await waitEndgames(() => egButton('Cancel promotion'));
+      egButton('Cancel promotion').click();
+      await waitEndgames(() => !egButton('Cancel promotion'));
+    })()`);
+    await squareClick(0, 7); await squareClick(0, 8);
+    await run(`(async () => {
+      await waitEndgames(() => egButton('knight'));
+      egButton('knight').click();
+      await waitEndgames(() => eg().querySelector('.endgame-play-status')?.textContent.includes('insufficient material'));
+    })()`);
+    const promoted = await run(`endgames.list({}).then(page => endgames.get({ id: page.rows.find(row => row.title === 'Underpromotion').id }))`);
+    assert.deepEqual(promoted.moves.map(move => move.uci), ['a7a8n']);
+    assert.equal(promoted.result, '1/2-1/2');
+    console.log('Endgames desktop smoke passed for setup and live play with both fake engines.');
   } catch (error) { console.error(error); code = 1; }
   finally { clearTimeout(timeout); finishDesktopTest(app, code); }
 }

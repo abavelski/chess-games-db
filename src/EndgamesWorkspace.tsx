@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
 import { EndgameBoard } from './EndgameBoard';
 import { colorName, opponentName } from './EndgameControls';
@@ -18,6 +19,8 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<EndgameHeader | null>(null);
   const running = useRef(false), generation = useRef(0), dirty = useRef(false);
+  const guard = useRef<(() => boolean) | null>(null);
+  const registerGuard = useCallback((check: (() => boolean) | null) => { guard.current = check; }, []);
   const heading = useRef<HTMLHeadingElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
 
   const refresh = useCallback(async () => {
@@ -53,6 +56,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const setup = (initial: EndgameDraft) => { dirty.current = false; setError(''); setScreen({ mode: 'setup', initial }); };
   const open = (id: string, mode: 'analysis' | 'play') => void action(async () => setScreen({ mode, saved: await window.endgames.get({ id }) }));
   const back = () => {
+    if (guard.current && !guard.current()) { setError('Resolve the pending save before leaving.'); return; }
     if (screen.mode === 'setup' && dirty.current && !window.confirm('Discard this position draft?')) return;
     setError('');
     setScreen({ mode: 'list' });
@@ -80,7 +84,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
         </div>
         <div className="endgame-actions">
           <button disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
-          {row.state === 'unfinished' && <button disabled title="Live play is pending">Resume</button>}
+          {row.state === 'unfinished' && <button disabled={busy} onClick={() => open(row.id, 'play')}>Resume</button>}
           <button disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating })}>Play again</button>
           <button disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>
         </div>
@@ -96,9 +100,11 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
         dirty.current = false;
         setScreen({ mode: saved.state === 'unfinished' ? 'play' : 'analysis', saved });
       })} />}
-    {(screen.mode === 'analysis' || screen.mode === 'play') && <section className="endgame-layout" aria-label="Saved attempt">
+    {screen.mode === 'play' && <EndgamePlay key={screen.saved.id} initial={screen.saved} active={active} onGuard={registerGuard}
+      onAnalyse={saved => { setError(''); setScreen({ mode: 'analysis', saved }); }} />}
+    {screen.mode === 'analysis' && <section className="endgame-layout" aria-label="Saved attempt">
       <EndgameBoard fen={screen.saved.initialFen} orientation={screen.saved.humanColor} active={false} shapes={screen.saved.annotations[0]?.shapes} />
-      <div><p>{screen.mode === 'play' ? 'Position saved. Live practice is pending.' : 'Starting position. Full analysis is pending.'}</p><code>{screen.saved.initialFen}</code></div>
+      <div><p>Starting position. Full analysis is pending.</p><code>{screen.saved.initialFen}</code></div>
     </section>}
     {confirmDelete && <dialog ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>

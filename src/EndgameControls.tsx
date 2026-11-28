@@ -1,3 +1,5 @@
+import { useEffect, useState, type RefObject } from 'react';
+import type { EngineSettings, EngineName } from './engine-types';
 import type { Color } from 'chessops/types';
 import type { EndgameAnnotation, EndgameOpponent } from './endgame-types';
 
@@ -24,4 +26,27 @@ export function EndgameOpponentFields({ value, onChange, disabled }: {
       {Array.from({ length: 21 }, (_, i) => 600 + 100 * i).map(rating => <option key={rating}>{rating}</option>)}
     </select></label>}
   </>;
+}
+
+export type PromotionRole = 'queen' | 'rook' | 'bishop' | 'knight';
+
+export function PromotionPicker({ first, onChoose, onCancel }: {
+  first: RefObject<HTMLButtonElement | null>; onChoose: (role: PromotionRole) => void; onCancel: () => void;
+}) {
+  return <div className="endgame-actions" role="group" aria-label="Choose promotion">
+    {(['queen', 'rook', 'bishop', 'knight'] as const).map((role, i) =>
+      <button key={role} ref={i === 0 ? first : undefined} onClick={() => onChoose(role)}>{role}</button>)}
+    <button onClick={onCancel}>Cancel promotion</button>
+  </div>;
+}
+
+export function useEngineAvailability(active: boolean, engine: EngineName) {
+  const [settings, setSettings] = useState<EngineSettings>();
+  useEffect(() => {
+    if (!active) return;
+    let alive = true;
+    void window.chessEngine.settings().then(value => { if (alive) setSettings(value); }).catch(() => {});
+    return () => { alive = false; };
+  }, [active, engine]);
+  return settings;
 }

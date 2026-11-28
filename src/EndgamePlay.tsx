@@ -1,0 +1,105 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { parseSquare } from 'chessops/util';
+import type { Color } from 'chessops/types';
+import { appendMove, replayPosition } from './analysis.mjs';
+import { pieceGameOutcome } from './piece-game.mjs';
+import { createEndgameSession } from './endgame-session.mjs';
+import { EndgameBoard, drawingHelp } from './EndgameBoard';
+import { colorName, EndgameOpponentFields, opponentName, PromotionPicker, useEngineAvailability } from './EndgameControls';
+import type { EndgameAttempt } from './endgame-types';
+
+export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
+  initial: EndgameAttempt; active: boolean; onAnalyse: (saved: EndgameAttempt) => void;
+  onGuard: (guard: (() => boolean) | null) => void;
+}) {
+  const [session] = useState(() => createEndgameSession(initial, window.endgames, window.chessEngine));
+  const state = useSyncExternalStore(session.subscribe, session.snapshot);
+  const { saved, playing, thinking, busy, error, failedWrite, opponent } = state;
+  const [orientation, setOrientation] = useState<Color>(initial.humanColor);
+  const [promotion, setPromotion] = useState<{ from: string; to: string }>();
+  const promotionRef = useRef<HTMLButtonElement>(null);
+  const settings = useEngineAvailability(active && !busy, opponent.engine);
+  const current = useMemo(() => replayPosition(saved.initialFen, saved.moves.map(move => move.uci)), [saved.initialFen, saved.moves]);
+  const outcome = useMemo(() => pieceGameOutcome(current), [current]);
+  const shapes = saved.annotations[saved.moves.length]?.shapes;
+  const humanTurn = current.turn === saved.humanColor;
+  const canMove = active && playing && !busy && !error && !promotion && humanTurn && saved.state === 'unfinished';
+
+  useLayoutEffect(() => {
+    session.resume();
+    return () => session.pause();
+  }, [session]);
+  useLayoutEffect(() => {
+    if (!active) { session.pause(); setPromotion(undefined); }
+  }, [active, session]);
+  useLayoutEffect(() => {
+    onGuard(() => {
+      const snapshot = session.snapshot();
+      if (snapshot.busy || snapshot.failedWrite) return false;
+      session.pause();
+      return true;
+    });
+    return () => onGuard(null);
+  }, [onGuard, session]);
+
+  useEffect(() => { if (promotion) promotionRef.current?.focus(); }, [promotion]);
+
+  function play(from: string, to: string, role?: 'queen' | 'rook' | 'bishop' | 'knight') {
+    if (!role && current.position.board.get(parseSquare(from)!)?.role === 'pawn' && /[18]$/.test(to)) {
+      setPromotion({ from, to });
+      return;
+    }
+    const uci = appendMove(current, from, to, role).moves.at(-1);
+    setPromotion(undefined);
+    if (uci) session.play(uci);
+  }
+
+  const status = busy ? 'Saving…' : saved.state !== 'unfinished' ?
+    (saved.result === '*' ? 'Practice ended' : saved.result) + ' · ' + saved.reason :
+    !playing ? 'Practice paused' : thinking ? opponentName(saved) + ' is thinking…' :
+    humanTurn ? (current.position.isCheck() ? 'Your turn · check' : 'Your turn') : colorName(current.turn) + ' to move';
+  const startPly = (Number(saved.initialFen.split(' ')[5]) - 1) * 2 + (saved.initialFen.split(' ')[1] === 'b' ? 1 : 0);
+
+  return <section className="endgame-layout" aria-label="Endgame practice">
+    <div>
+      <EndgameBoard fen={current.moves.length ? current.fen : saved.initialFen} current={current} shapes={shapes}
+        orientation={orientation} active={active} onMove={canMove ? play : undefined}
+        onShapes={!busy && !failedWrite && !promotion ? session.setShapes : undefined} />
+      <div className="endgame-actions">
+        <button onClick={() => setOrientation(orientation === 'white' ? 'black' : 'white')}>Flip board</button>
+        <button disabled={!shapes?.length || busy || failedWrite} onClick={() => session.setShapes([])}>Clear drawings</button>
+      </div>
+      <p className="endgame-help">{drawingHelp}</p>
+    </div>
+    <div className="endgame-fields">
+      <p role="status" className="endgame-play-status">{status}</p>
+      <p>You play {colorName(saved.humanColor)} · {saved.moves.length} plies</p>
+      {error && <div role="alert" className="engine-error">{error}
+        <div className="endgame-actions">
+          <button disabled={busy} onClick={session.retry}>{failedWrite ? 'Retry save' : 'Retry opponent'}</button>
+          {failedWrite && <button disabled={busy} onClick={session.reload}>Reload saved attempt</button>}
+        </div>
+      </div>}
+      {promotion && <PromotionPicker first={promotionRef} onChoose={role => play(promotion.from, promotion.to, role)} onCancel={() => setPromotion(undefined)} />}
+      {saved.state === 'unfinished' && <>
+        <div className="endgame-fields-row"><EndgameOpponentFields value={opponent} onChange={session.setOpponent} disabled={failedWrite} /></div>
+        {settings && !(opponent.engine === 'maia' ? settings.maiaAvailable : settings.stockfishAvailable) &&
+          <p className="endgame-help">{opponentName(opponent)} is unavailable. Configure it in the app’s engine settings.</p>}
+        <div className="endgame-actions">
+          {playing ? <button onClick={() => { session.pause(); setPromotion(undefined); }}>Pause</button> :
+            <button disabled={busy || failedWrite} onClick={session.resume}>Resume</button>}
+          {humanTurn && outcome.claim && <button disabled={busy || failedWrite} onClick={() => session.finish('claim')}>Claim draw ({outcome.claim})</button>}
+          <button disabled={busy || failedWrite} onClick={() => session.finish('resign')}>Resign</button>
+          <button disabled={busy || failedWrite} onClick={() => session.finish('abandon')}>End practice</button>
+        </div>
+      </>}
+      <div className="endgame-actions"><button disabled={busy || failedWrite} onClick={() => { session.pause(); onAnalyse(saved); }}>Analyse</button></div>
+      <ol className="endgame-score" aria-label="Played moves">
+        {saved.moves.map((move, i) => <li key={move.ply}>
+          <strong>{Math.floor((startPly + i) / 2) + 1}{(startPly + i) % 2 ? '…' : '.'} {saved.sans[i]}</strong>
+          {move.engine && <span>{opponentName({ engine: move.engine, rating: move.rating })}</span>}
+        </li>)}
+      </ol>
+    </div>
+  </section>;
+}

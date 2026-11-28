@@ -78,7 +78,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | EG-02 commit; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
 | EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | EG-03 commit; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | DONE | EG-04 commit; build and Endgames setup desktop smoke passed with no archive, including keyboard editing, invalid FEN correction, Black root, duplicate, delete confirmation and workspace navigation. |
-| EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | TODO | — |
+| EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | DONE | EG-05 commit; 4 session controller tests, build, engine desktop smoke and Endgames desktop smoke passed; verified engine switching, per-ply provenance, markings and underpromotion. |
 | EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | TODO | — |
 | EG-07 | Lifecycle, error and accessibility hardening | EG-04–06 | TODO | — |
 | EG-08 | End-to-end release verification | EG-01–07 | TODO | — |
@@ -125,7 +125,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-05 — Live play and autosave
 
-**Status: TODO.** Proposed EndgamePlay.tsx and useEndgamePlay.ts or small reducer/controller, shared legal board/promotion components from PieceMode/PositionSearchBoard.
+**Status: DONE.** Proposed EndgamePlay.tsx and useEndgamePlay.ts or small reducer/controller, shared legal board/promotion components from PieceMode/PositionSearchBoard.
 
 - Wire real opponent selector, Maia rating, engine availability, legal destinations only for human side; flip independent of player color. SAN transcript and counters, status/thinking/errors, retry, claim/resign/end/pause and clear manual drawings. Reuse board instance on engine switch; never remount or discard history on rating changes.
 - On start/resume load authoritative snapshot; append and acknowledge each legal human ply before asking engine. Commit engine move only with expected id/revision/ply/generation. Keep one request and one mutation outstanding; queue/serialize settings changes, wait for durable write, then restart same tail when needed. Do not roll back a successfully saved human move when engine fails. Recovery/retry after uncertain acknowledgement fetches snapshot first to avoid duplicate move. Persist user drawing changes using annotation API (bounded, avoid one write per drag frame).
