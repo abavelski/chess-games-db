@@ -4,6 +4,8 @@ const OpeningWorkspace = lazy(() => import('./OpeningWorkspace').then(module => 
 const PersonalStudiesWorkspace = lazy(() => import('./PersonalStudiesWorkspace'));
 const MaiaWorkspace = lazy(() => import('./MaiaWorkspace'));
 type Workspace = 'games' | 'openings' | 'studies' | 'maia';
+const hiddenMenuSetting: string = import.meta.env.DEV ? '' : import.meta.env.VITE_HIDE_MENU ?? '';
+const hiddenMenuItems = hiddenMenuSetting.split(',').map(item => item.trim());
 
 export default function WorkspaceRoot() {
   const [workspace, setWorkspace] = useState<Workspace>('games');
@@ -40,8 +42,8 @@ export default function WorkspaceRoot() {
   return <div className="workspace-root" data-workspace={workspace}><nav className="workspace-navigation" aria-label="Workspaces">
     <button type="button" aria-pressed={workspace === 'games'} onClick={() => select('games')}>Games</button>
     <button type="button" aria-pressed={workspace === 'openings'} onClick={() => select('openings')}>Openings</button>
-    <button type="button" aria-pressed={workspace === 'studies'} onClick={() => select('studies')}>My Studies</button>
-    <button type="button" aria-pressed={workspace === 'maia'} onClick={() => select('maia')}>Maia</button>
+    {!hiddenMenuItems.includes('studies') && <button type="button" aria-pressed={workspace === 'studies'} onClick={() => select('studies')}>My Studies</button>}
+    {!hiddenMenuItems.includes('maia') && <button type="button" aria-pressed={workspace === 'maia'} onClick={() => select('maia')}>Maia</button>}
   </nav>
     <div className="workspace-pane" hidden={workspace !== 'games'} onFocusCapture={event => { focus.current.games = event.target; }}><App active={workspace === 'games'} /></div>
     {openingMounted && <div className="workspace-pane" hidden={workspace !== 'openings'} onFocusCapture={event => { focus.current.openings = event.target; }}>

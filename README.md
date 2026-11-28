@@ -41,6 +41,18 @@ npm run test:desktop # full offline Electron regression suite (requires a graphi
 npm run benchmark:positions -- --games 240 --samples 80 # disposable fixture only
 ```
 
+Development and default builds show all four top-menu entries. To hide **My Studies** or **Maia** in a build, set `VITE_HIDE_MENU` to `studies`, `maia`, or `studies,maia`. This setting only affects the top menu. It also applies when building with `npm run dist:dir` or `npm run dist`.
+
+```powershell
+$env:VITE_HIDE_MENU = 'studies,maia'
+npm run build
+Remove-Item Env:VITE_HIDE_MENU
+```
+
+```sh
+VITE_HIDE_MENU=studies,maia npm run build
+```
+
 The app opens the previously selected database if present, and during development also looks for `data/annotated-games.sqlite3`. Otherwise, click **Open database** to select an existing SQLite file. **The database is not included in Git or any installer.** The app never writes to the archive and does not create an empty replacement if a file is missing.
 
 ## Browse and study
