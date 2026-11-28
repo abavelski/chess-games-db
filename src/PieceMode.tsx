@@ -107,7 +107,7 @@ export function PieceMode({ fen, orientation, onReturn }: { fen: string; orienta
     });
     void api.analyze({ id, engine: 'maia', initialFen: game.initialFen, moves: game.moves,
       turn: game.turn, lines: 5, rating }).catch(cause => fail(cause instanceof Error ? cause.message : String(cause)));
-    return () => { alive = false; unsubscribe(); void api.stop('maia').catch(() => {}); };
+    return () => { alive = false; unsubscribe(); void api.stop('maia', id).catch(() => {}); };
   }, [mode, game, human, rating, retry, ended]);
 
   const start = () => {

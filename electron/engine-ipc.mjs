@@ -31,7 +31,7 @@ export function registerEngineIpc({ app, ipcMain, dialog }) {
     return result.canceled ? null : result.filePaths[0];
   });
   ipcMain.handle('engine:analyze', (event, request) => manager(event.sender).analyze(request));
-  ipcMain.handle('engine:stop', (event, engine) => manager(event.sender).stop(engine));
+  ipcMain.handle('engine:stop', (event, engine, id) => manager(event.sender).stop(engine, id));
   app.on('will-quit', () => { for (const instance of managers.values()) instance.close(); });
   return { settings: () => ({ ...settings }) };
 }

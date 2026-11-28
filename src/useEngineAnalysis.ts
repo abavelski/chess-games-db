@@ -43,7 +43,7 @@ function useOneEngine(position: AnalysisPosition | null, engine: EngineName, ena
         if (active) setResult({ key: renderKey, value: { ...empty('error'), error: String(error.message || error) } });
       });
     }, 180);
-    return () => { active = false; clearTimeout(timer); unsubscribe(); void api.stop(engine).catch(() => {}); };
+    return () => { active = false; clearTimeout(timer); unsubscribe(); void api.stop(engine, id).catch(() => {}); };
     // Immutable position is fully identified by initial FEN and move history in key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renderKey]);

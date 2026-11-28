@@ -1,7 +1,8 @@
 import { createInterface } from 'node:readline';
-import { makeUci, parseUci } from 'chessops/util';
-import { normalizeMove } from 'chessops/chess';
+import { kingCastlesTo, makeUci, parseUci } from 'chessops/util';
+import { castlingSide, normalizeMove } from 'chessops/chess';
 import { replayPosition } from '../../src/analysis.mjs';
+const stockfish = process.argv.includes('--stockfish');
 let position, timer;
 for await (const command of createInterface({ input: process.stdin })) {
   if (command === 'uci') console.log('uciok');
@@ -20,10 +21,12 @@ for await (const command of createInterface({ input: process.stdin })) {
       }
       if (move) break;
     }
-    const uci = move ? makeUci(normalizeMove(position, move)) : '0000';
+    const side = move && stockfish && castlingSide(position, move);
+    const uci = move ? makeUci(side ? { ...move, to: kingCastlesTo(position.turn, side) } : normalizeMove(position, move)) : '0000';
     timer = setTimeout(() => {
       timer = null;
-      console.log('info string maia-policy ' + JSON.stringify(move ? [{ move: uci, probability: 1 }] : []));
+      if (stockfish) console.log('info depth 12 score cp 20' + (move ? ' pv ' + uci : ''));
+      else console.log('info string maia-policy ' + JSON.stringify(move ? [{ move: uci, probability: 1 }] : []));
       console.log('bestmove ' + uci);
     }, 250);
   }

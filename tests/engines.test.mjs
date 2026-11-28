@@ -76,6 +76,7 @@ test('replacement during active search drains old output and disabling suppresse
     manager.analyze(request('first'));
     while (!events.some(event => event.id === 'first' && event.moves)) await new Promise(resolve => setTimeout(resolve, 5));
     manager.analyze({ ...request('second'), moves: ['e2e4'], turn: 'black' });
+    manager.stop('stockfish', 'first');
     await manager.queues.get('stockfish');
     const last = events.filter(event => event.id === 'second');
     assert.equal(last.at(-1).status, 'complete');
@@ -128,4 +129,20 @@ test('startup failures preserve stdout diagnostics, exit code and local rotated 
     assert.match(readFileSync(path + '.1', 'utf8'), /Illegal move/);
     assert.equal(JSON.parse(readFileSync(path, 'utf8')).message, 'next failure');
   } finally { manager.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('completion exposes a legal bestmove on an arbitrary Black root', async () => {
+  const events = [];
+  const fixture = fileURLToPath(new URL('./fixtures/fake-playing-maia.mjs', import.meta.url));
+  const manager = new EngineManager({ stockfishPath: process.execPath }, event => events.push(event),
+    () => new UciProcess(process.execPath, [fixture, '--stockfish']));
+  try {
+    const initialFen = '4k3/8/8/8/8/8/8/R3K3 b - - 0 23';
+    manager.analyze({ ...request('custom'), initialFen, turn: 'black', lines: 1 });
+    await manager.queues.get('stockfish');
+    const final = events.at(-1);
+    assert.equal(final.status, 'complete');
+    assert.match(final.bestMove, /^e8/);
+    validateRequest({ ...request('legal'), initialFen, moves: [final.bestMove] });
+  } finally { manager.close(); }
 });

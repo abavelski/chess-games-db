@@ -172,7 +172,7 @@ export class EngineManager {
     const request = validateRequest(input);
     this.latest.set(request.engine, request.id);
     const previous = this.sessions.get(request.engine);
-    if (previous && !previous.dead) previous.send('stop');
+    if (previous?.searching && !previous.dead) previous.send('stop');
     const work = (this.queues.get(request.engine) || Promise.resolve()).catch(() => {}).then(async () => {
       if (this.latest.get(request.engine) !== request.id) return;
       let session;
@@ -200,8 +200,10 @@ export class EngineManager {
         const done = session.wait(line => line.startsWith('bestmove '), request.engine === 'maia' ? 180000 : this.settings.budget + 15000);
         session.searching = true;
         session.send(request.engine === 'stockfish' ? `go movetime ${this.settings.budget}` : 'go nodes 1');
-        try { await done; } finally { session.searching = false; session.off('line', receive); }
-        if (this.latest.get(request.engine) === request.id) this.emit({ id: request.id, engine: request.engine, status: 'complete' });
+        let bestMoveLine;
+        try { bestMoveLine = await done; } finally { session.searching = false; session.off('line', receive); }
+        const bestMove = bestMoveLine.split(/\s+/)[1];
+        if (this.latest.get(request.engine) === request.id) this.emit({ id: request.id, engine: request.engine, status: 'complete', ...(movePattern.test(bestMove) ? { bestMove } : {}) });
       } catch (error) {
         if (this.latest.get(request.engine) === request.id) this.emit({ id: request.id, engine: request.engine, status: 'error', error: error.message });
         session?.close();
@@ -210,11 +212,12 @@ export class EngineManager {
     this.queues.set(request.engine, work);
     return { id: request.id };
   }
-  stop(engine) {
+  stop(engine, id) {
     if (!['stockfish', 'maia'].includes(engine)) throw new Error('Invalid engine');
+    if (id !== undefined && this.latest.get(engine) !== id) return;
     this.latest.delete(engine);
     const session = this.sessions.get(engine);
-    if (session && !session.dead) session.send('stop');
+    if (session?.searching && !session.dead) session.send('stop');
   }
   close() { this.latest.clear(); for (const session of this.sessions.values()) session.close(); this.sessions.clear(); }
 }

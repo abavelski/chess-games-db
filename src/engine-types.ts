@@ -6,7 +6,7 @@ export interface EngineSettings {
 }
 export interface EngineLine { rank: number; depth: number; score: { type: 'cp' | 'mate'; value: number; winner?: 'white' | 'black'; bound?: string }; moves: string[] }
 export interface Candidate { move: string; probability: number }
-export interface EngineUpdate extends Partial<EngineLine> { id: string; engine: EngineName; status: 'loading' | 'analyzing' | 'complete' | 'error'; error?: string; candidates?: Candidate[]; device?: string }
+export interface EngineUpdate extends Partial<EngineLine> { id: string; engine: EngineName; status: 'loading' | 'analyzing' | 'complete' | 'error'; error?: string; candidates?: Candidate[]; device?: string; bestMove?: string }
 export interface EngineRequest { id: string; engine: EngineName; initialFen: string; moves: string[]; turn: 'white' | 'black'; lines: number; rating: number }
 export interface EngineState { status: string; lines: EngineLine[]; candidates: Candidate[]; error?: string; device?: string }
 export interface AnalysisOptions { stockfish: boolean; maia: boolean; lines: number; maiaLines: number; rating: number; revision: number }
@@ -16,7 +16,7 @@ declare global {
     configure(settings: EngineSettings): Promise<EngineSettings>;
     pick(kind: 'stockfishPath' | 'pythonPath' | 'checkpointPath'): Promise<string | null>;
     analyze(request: EngineRequest): Promise<{ id: string }>;
-    stop(engine: EngineName): Promise<void>;
+    stop(engine: EngineName, id?: string): Promise<void>;
     onUpdate(callback: (event: EngineUpdate) => void): () => void;
   } }
 }

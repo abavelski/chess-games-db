@@ -76,7 +76,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 | --- | --- | --- | --- | --- |
 | EG-01 | Root setup, replay and outcome contract | — | DONE | EG-01 commit; analysis, Piece Mode and endgame position tests (14 passed); npm.cmd run build passed. |
 | EG-02 | Isolated persistence, IPC and PGN/backup | EG-01 | DONE | EG-02 commit; archive suite passed (102 passed, 5 fixture skips), including 4 Endgames storage and IPC tests; build passed. |
-| EG-03 | Safe shared engine move/cancellation contract | EG-01 | TODO | — |
+| EG-03 | Safe shared engine move/cancellation contract | EG-01 | DONE | EG-03 commit; 27 targeted engine, opponent, analysis and Piece Mode tests passed; build, engine desktop smoke and Piece Mode desktop smoke passed. |
 | EG-04 | Workspace list and position editor | EG-01, EG-02 | TODO | — |
 | EG-05 | Live engine play and autosave | EG-02, EG-03, EG-04 | TODO | — |
 | EG-06 | Saved attempt analysis and annotations | EG-02, EG-03, EG-05 | TODO | — |
@@ -105,7 +105,7 @@ Implement in dependency order. One task = one reviewable increment; keep app bui
 
 ### EG-03 — Safe shared engine move and cancellation contract
 
-**Status: TODO.** Files electron/engines.mjs, engine-ipc.mjs, preload.cjs, src/engine-types.ts, useEngineAnalysis.ts, PieceMode.tsx and a pure endgame opponent adapter.
+**Status: DONE.** Files electron/engines.mjs, engine-ipc.mjs, preload.cjs, src/engine-types.ts, useEngineAnalysis.ts, PieceMode.tsx and a pure endgame opponent adapter.
 
 - Expose final bestMove in complete events as above; validate UCI and convert to normalized chessops move before append. Keep score sign, MultiPV, Maia candidate parsing and existing analysis APIs. Use existing configuration/settings UI, no additional subprocess or engine protocol.
 - Implement scoped cancellation and ownership tests, keeping compatibility with old stop(engine) if needed. Refactor only shared logic needed by both Piece Mode and Endgames. Validate Maia rating range/step for Endgames. Test Stockfish selection from final bestmove when last PV differs, Maia weighted sampling with injected RNG, illegal/missing moves, promotion and castling, failed start, timeout, stopped and late replies. Do not use fake-uci's hardcoded e2e4 on arbitrary roots; extend/add a deterministic legal-position-aware fake Stockfish fixture based on fake-playing-maia.mjs.
