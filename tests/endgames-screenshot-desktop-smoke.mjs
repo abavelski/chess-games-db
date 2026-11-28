@@ -11,6 +11,7 @@ const fixturePath = resolve('tests/fixtures/endgame-screenshot.png');
 const fixturePlacement = '8/8/8/3k4/8/3K4/4P3/8';
 const fixtureFen = fixturePlacement + ' w - - 0 1';
 const rotatedFen = '8/3P4/4K3/8/4k3/8/8/8 w - - 0 1';
+const samplePath = process.argv.find(arg => arg.startsWith('--sample='))?.slice('--sample='.length);
 const errors = [];
 
 app.on('browser-window-created', (_event, window) => {
@@ -62,6 +63,22 @@ async function smoke() {
       await waitScreenshot(() => eg()?.textContent.includes('No saved attempts'));
       egButton('New position').click();
       await waitScreenshot(() => egButton('Paste screenshot'));
+      const beforeCancel = egInput('Position FEN').value;
+      const canceled = new Promise(resolve => {
+        const observer = new MutationObserver(() => {
+          const cancel = egButton('Cancel');
+          if (!cancel) return;
+          observer.disconnect();
+          cancel.click();
+          resolve();
+        });
+        observer.observe(eg(), { childList: true, subtree: true });
+      });
+      egButton('Paste screenshot').click();
+      await canceled;
+      await waitScreenshot(() => egButton('Paste screenshot'));
+      if (egInput('Position FEN').value !== beforeCancel || eg().querySelector('.endgame-screenshot-preview'))
+        throw Error('Canceled scan changed the draft');
       egButton('Paste screenshot').click();
       await waitScreenshot(() => egInput('Position FEN')?.value === '${fixtureFen}' && !!eg().querySelector('.endgame-screenshot-preview'));
       if (!eg().textContent.includes('Check the pieces and board orientation, then select the side to move. A screenshot does not contain move history.'))
@@ -80,6 +97,21 @@ async function smoke() {
       egButton('Dismiss screenshot').click();
       await waitScreenshot(() => !eg().querySelector('.endgame-screenshot-preview'));
     })()`);
+    if (samplePath) {
+      const sample = nativeImage.createFromPath(resolve(samplePath));
+      assert.ok(!sample.isEmpty(), 'Could not load the supplied sample');
+      clipboard.writeImage(sample);
+      const result = await run(`(async () => {
+        egButton('Paste screenshot').click();
+        await waitScreenshot(() => eg().querySelector('.endgame-screenshot-preview, [role="alert"]'));
+        if (!eg().querySelector('.endgame-screenshot-preview'))
+          throw Error(eg().querySelector('[role="alert"]')?.textContent || 'Sample did not produce a preview');
+        const fen = egInput('Position FEN').value;
+        egButton('Dismiss screenshot').click();
+        return fen;
+      })()`);
+      console.log('Sample screenshot FEN:', result);
+    }
     clipboard.clear();
     await run(`(async () => {
       const before = egInput('Position FEN').value;

@@ -67,7 +67,7 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
   const board = useRef<HTMLDivElement>(null);
   const generation = useRef(0);
   const inFlight = useRef(false);
-  const mounted = useRef(true);
+  const mounted = useRef(false);
   const activeRef = useRef(active);
   const busyRef = useRef(busy);
   const previewUrl = useRef<string | undefined>(undefined);
@@ -81,11 +81,15 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
   busyRef.current = busy;
   draft.current = { fen, turn: turnValue };
 
-  useEffect(() => () => {
-    mounted.current = false;
-    generation.current++;
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
-    previewUrl.current = undefined;
+  useEffect(() => {
+    // React Strict Mode can run cleanup and then set up this effect again.
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current++;
+      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+      previewUrl.current = undefined;
+    };
   }, []);
 
   useEffect(() => {
