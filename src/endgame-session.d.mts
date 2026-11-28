@@ -13,6 +13,7 @@ export function createEndgameSession(initial: EndgameAttempt, store: Window['end
   resume(): void;
   pause(): void;
   play(uci: string): void;
+  takeBack(): void;
   setOpponent(opponent: EndgameOpponent): void;
   setShapes(shapes: EndgameShape[]): void;
   finish(reason: 'claim' | 'resign' | 'abandon'): void;

@@ -14,12 +14,13 @@ const annotationGlyphs: Record<number, { symbol: string; name: string }> = {
   20: { symbol: '+−', name: '' },
   21: { symbol: '−+', name: '' },
 };
-export const ReviewMoves = memo(function ReviewMoves({ tokens, path, ready, onSelect, revealPath, revealToEnd, onReveal, showGlyphDescriptions = false, ownPaths, personalComments, onEditComment }: {
+export const ReviewMoves = memo(function ReviewMoves({ tokens, path, ready, onSelect, revealPath, revealToEnd, onReveal, showGlyphDescriptions = false, ownPaths, personalComments, onEditComment, moveDetails }: {
   onEditComment?: (path: string) => void;
   ownPaths?: Set<string>; personalComments?: Map<string, string>;
   showGlyphDescriptions?: boolean;
   revealPath?: string; revealToEnd?: boolean; onReveal?: () => void;
-  tokens: ReviewToken[]; path: string; ready: boolean; onSelect: (path: string) => void;
+  tokens: ReviewToken[]; path: string; ready?: boolean; onSelect?: (path: string) => void;
+  moveDetails?: ReadonlyMap<string, string>;
 }) {
   const layout = useMemo(() => reviewLayout(tokens), [tokens]);
   const renderToken = (token: ReviewToken, index: number, mainline = false) => {
@@ -37,10 +38,13 @@ export const ReviewMoves = memo(function ReviewMoves({ tokens, path, ready, onSe
       ...evaluationNags.map(nag => ({ value: annotationGlyphs[nag]?.symbol || (nag === 20 ? '+−' : '−+'), title: description(nag), description: description(nag) })),
       ...(token.evaluations || []).map(evaluation => ({ value: evaluation.value, title: evaluation.depth === undefined ? 'Position evaluation' : `Position evaluation · depth ${evaluation.depth}`, description: undefined })),
     ];
-    const moveButton = <button key={index} className={'review-move' + (token.depth ? ' in-variation' : '') + (token.path && ownPaths?.has(token.path) ? ' personal-move' : '')}
-      data-review-path={token.path} aria-current={token.path === path ? 'step' : undefined}
-      title={token.path === null ? 'The source contains an illegal move; its text is preserved.' : `Go to ${number} ${token.san}`}
-      disabled={!ready || token.path === null} onClick={() => onSelect(token.path!)}>
+    const moveProps = {
+      className: 'review-move' + (token.depth ? ' in-variation' : '') + (token.path && ownPaths?.has(token.path) ? ' personal-move' : ''),
+      'data-review-path': token.path,
+      'aria-current': token.path === path ? 'step' as const : undefined,
+    };
+    const detail = token.path ? moveDetails?.get(token.path) : undefined;
+    const content = <>
       {showNumber && <span className="review-move-number">{number} </span>}{token.san}
       {token.nags?.filter(nag => !evaluationNags.includes(nag)).map((nag, i) => <Fragment key={i}><span className="review-glyph" title={description(nag)} aria-label={description(nag)}>{annotationGlyphs[nag]?.symbol || `$${nag}`}</span>{showGlyphDescriptions && <small className="review-glyph-description"> ({description(nag)})</small>}</Fragment>)}
       {evaluations.length > 0 && <small className="review-evaluation"> ({evaluations.map((evaluation, i) => <span title={evaluation.title} aria-label={evaluation.title} key={i}>{i > 0 ? ', ' : ''}{evaluation.value}{showGlyphDescriptions && evaluation.description && <span className="review-glyph-description"> ({evaluation.description})</span>}</span>)})</small>}
@@ -48,7 +52,12 @@ export const ReviewMoves = memo(function ReviewMoves({ tokens, path, ready, onSe
       {token.critical?.map(phase => <span key={phase} className={`review-critical review-critical-${phase}`}
         role="img" aria-label={`Critical ${phase} position`} title={`Critical ${phase} position`}>◆</span>)}
       {!!token.medals?.length && <span className="review-medal" role="img" aria-label={`Medals: ${token.medals.map(medalDescription).join('; ')}`} title={token.medals.map(medalDescription).join('\n')}><Medal size={13} aria-hidden="true" /><span>{token.medals.map(medalName).join(', ')}</span></span>}
-    </button>;
+      {detail && <small className="review-move-detail">{detail}</small>}
+    </>;
+    if (!onSelect) return <span key={index} {...moveProps}>{content}</span>;
+    const moveButton = <button key={index} {...moveProps}
+      title={token.path === null ? 'The source contains an illegal move; its text is preserved.' : `Go to ${number} ${token.san}`}
+      disabled={!ready || token.path === null} onClick={() => onSelect(token.path!)}>{content}</button>;
     const withComment = token.path && personalComments?.has(token.path) ? <span className="review-move-with-comment" key={index}>{moveButton}<button type="button" className="review-comment inline-comment personal-comment" title="Edit comment" aria-label={`Edit comment: ${personalComments.get(token.path)}`} disabled={!ready} onClick={() => onEditComment?.(token.path!)}> {personalComments.get(token.path)} </button></span> : moveButton;
     if (token.path !== revealPath || !onReveal) return withComment;
     const explanation = `Reveal ${revealToEnd ? 'the rest of the game' : 'up to the next critical position or medal'} without moving the board. Use the arrows to navigate moves.`;

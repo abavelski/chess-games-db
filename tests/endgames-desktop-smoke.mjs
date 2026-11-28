@@ -134,7 +134,10 @@ async function smoke() {
       egSet('Maia strength', '2200');
       await waitEndgames(() => status().includes('Maia 2200 is thinking'));
       egSet('Opponent', 'stockfish');
-      await waitEndgames(() => status().includes('Your turn'));
+      await waitEndgames(() => !status() && eg().querySelector('.endgame-score [aria-current="step"]'));
+      const row = eg().querySelector('.endgame-score .review-mainline-row');
+      if (row.children[0].textContent !== '42.' || !row.children[1].matches('.review-empty-move') ||
+          !row.children[2].textContent.includes('Stockfish')) throw Error('Black opening move was not in the Black column');
       window.mixedId = (await endgames.list({})).rows.find(row => row.title === 'Mixed practice').id;
       window.mixed = () => endgames.get({ id: mixedId });
     })()`);
@@ -142,6 +145,12 @@ async function smoke() {
     assert.equal(first.moves.length, 1);
     assert.equal(first.moves[0].engine, 'stockfish');
     assert.equal(first.moves[0].rating, null);
+    await run(`waitEndgames(() => {
+      const squares = [...eg().querySelectorAll('cg-board square.last-move')].filter(square => square.style.display !== 'none');
+      return squares.length === 2 && squares.every(square =>
+        ['${first.moves[0].uci.slice(0, 2)}', '${first.moves[0].uci.slice(2, 4)}'].includes(square.cgKey) &&
+        getComputedStyle(square).backgroundColor !== 'rgba(0, 0, 0, 0)');
+    })`);
     await run(`(async () => {
       egSet('Opponent', 'maia');
       await waitEndgames(async () => (await mixed()).engine === 'maia');
@@ -163,6 +172,11 @@ async function smoke() {
     assert.deepEqual(mixed.moves.map(move => [move.actor, move.engine, move.rating]), [
       ['engine', 'stockfish', null], ['human', null, null], ['engine', 'maia', 2100],
     ]);
+    await run(`waitEndgames(() => {
+      const rows = eg().querySelectorAll('.endgame-score .review-mainline-row');
+      return rows.length === 2 && rows[1].children[0].textContent === '43.' &&
+        rows[1].children[1].textContent === 'Ra2' && rows[1].children[2].textContent.includes('Maia 2100');
+    })`);
     await run(`(async () => {
       egButton('Back to attempts').click();
       await waitEndgames(() => egButton('New position'));
@@ -172,13 +186,14 @@ async function smoke() {
       egSet('Position FEN', '7k/P7/8/8/8/8/8/7K w - - 0 25');
       await waitEndgames(() => !egButton('Start practice').disabled);
       egButton('Start practice').click();
-      await waitEndgames(() => eg().querySelector('.endgame-play-status')?.textContent === 'Your turn');
+      await waitEndgames(() => egButton('Pause') && !eg().querySelector('.endgame-play-status'));
     })()`);
     await squareClick(0, 7); await squareClick(0, 8);
     await run(`(async () => {
       await waitEndgames(() => egButton('Cancel promotion'));
       egButton('Cancel promotion').click();
-      await waitEndgames(() => !egButton('Cancel promotion'));
+      await waitEndgames(() => !egButton('Cancel promotion') &&
+        [...eg().querySelectorAll('cg-board square.last-move')].every(square => square.style.display === 'none'));
     })()`);
     await squareClick(0, 7); await squareClick(0, 8);
     await run(`(async () => {
@@ -189,6 +204,16 @@ async function smoke() {
     const promoted = await run(`endgames.list({}).then(page => endgames.get({ id: page.rows.find(row => row.title === 'Underpromotion').id }))`);
     assert.deepEqual(promoted.moves.map(move => move.uci), ['a7a8n']);
     assert.equal(promoted.result, '1/2-1/2');
+    await run(`(async () => {
+      egButton('Take back').click();
+      await waitEndgames(() => egButton('Pause') && egButton('Take back').disabled &&
+        eg().querySelector('.endgame-board').dataset.fen === '7k/P7/8/8/8/8/8/7K w - - 0 25' &&
+        !eg().querySelector('.endgame-score .review-mainline-row'));
+    })()`);
+    const rewound = await run(`endgames.get({ id: '${promoted.id}' })`);
+    assert.equal(rewound.state, 'unfinished');
+    assert.equal(rewound.result, '*');
+    assert.deepEqual(rewound.moves, []);
     await run(`(async () => {
       egButton('Back to attempts').click();
       await waitEndgames(() => egButton('Mixed practice'));
@@ -284,7 +309,7 @@ async function smoke() {
       await waitEndgames(() => egButton('Retry opponent'));
       await chessEngine.configure(settings);
       egButton('Retry opponent').click();
-      await waitEndgames(() => status() === 'Your turn');
+      await waitEndgames(() => !status() && eg().querySelector('.endgame-score [aria-current="step"]'));
       return endgames.get({ id: saved.id });
     })()`);
     assert.equal(paused.moves.length, 1);

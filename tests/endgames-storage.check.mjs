@@ -74,11 +74,42 @@ test('terminal outcomes and storage failures are atomic', t => {
   assert.equal(finished.reason, 'checkmate');
   assert.throws(() => move(store, finished, 'h8h7', 'engine'), /ended/);
   assert.match(endgamePgn(finished), /\[Result "1-0"\][\s\S]*Qg7# 1-0/);
+  const reopened = store.takeBack({...target(finished), expectedPly: 1});
+  assert.equal(reopened.state, 'unfinished');
+  assert.equal(reopened.result, '*');
+  assert.equal(reopened.reason, null);
+  assert.equal(reopened.tailFen, mate.initialFen);
   const claimable = store.create({...draft, humanColor: 'black', initialFen: draft.initialFen.replace(' 9 ', ' 100 ')});
   assert.equal(store.finish({...target(claimable), reason: 'claim'}).result, '1/2-1/2');
   const fresh = store.create(draft);
   assert.throws(() => store.finish({...target(fresh), reason: 'claim'}), /cannot be claimed/);
   assert.equal(store.finish({...target(fresh), reason: 'abandon'}).result, '*');
+});
+
+test('take back removes the last player move and its reply but keeps the earlier position and markings', t => {
+  const { store } = fixture(t);
+  const root = store.create(draft);
+  const stepBack = saved => store.takeBack({...target(saved), expectedPly: saved.moves.length});
+  const engine = { engine: 'maia', rating: 1500 };
+  const opening = move(store, root, 'e8d7', 'engine', engine);
+  assert.throws(() => stepBack(opening), /no player move/);
+  const marked = store.setAnnotations({...target(opening), ply: 1, annotation: { note: 'Keep' }});
+  const player = move(store, marked, 'e1g1', 'human');
+  const reply = move(store, player, 'd7c6', 'engine', engine);
+  const secondPlayer = move(store, reply, 'a1a2', 'human');
+  const annotated = store.setAnnotations({...target(secondPlayer), ply: 4, annotation: { note: 'Remove' }});
+  assert.throws(() => stepBack(secondPlayer), /Reload/);
+  assert.throws(() => store.takeBack({...target(annotated), expectedPly: 3}), /ply changed/);
+  const previous = stepBack(annotated);
+  assert.deepEqual(previous.moves, reply.moves);
+  const rewound = stepBack(previous);
+  assert.deepEqual(rewound.moves, marked.moves);
+  assert.equal(rewound.tailFen, marked.tailFen);
+  assert.deepEqual(rewound.annotations, marked.annotations);
+  assert.equal(rewound.revision, previous.revision + 1);
+  store.close();
+  assert.deepEqual(store.get(root.id), rewound);
+  assert.equal(move(store, rewound, 'a1a2', 'human').moves.length, 2);
 });
 
 test('bad schema or non-SQLite files are left intact', t => {

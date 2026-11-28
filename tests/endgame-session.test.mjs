@@ -16,6 +16,13 @@ function harness({ humanColor = 'white', engine = 'stockfish', initialFen = fen 
       saved = { ...saved, moves: [...saved.moves, move], revision: saved.revision + 1 };
       return saved;
     },
+    takeBack: async ({ expectedRevision, expectedPly }) => {
+      assert.equal(expectedRevision, saved.revision);
+      assert.equal(expectedPly, saved.moves.length);
+      const remaining = saved.moves.findLastIndex(move => move.actor === 'human');
+      saved = { ...saved, moves: saved.moves.slice(0, remaining), revision: saved.revision + 1 };
+      return saved;
+    },
     setAnnotations: async ({ ply, annotation, expectedRevision }) => {
       assert.equal(expectedRevision, saved.revision);
       const { note, nags, shapes } = annotation;
@@ -135,4 +142,28 @@ test('annotation recovery compares saved content regardless of IPC field order',
   await immediate();
   assert.equal(session.snapshot().failedWrite, false);
   assert.equal(session.snapshot().saved.revision, 2);
+});
+
+test('taking back a move cancels a pending reply and recovers a lost save acknowledgement', async () => {
+  const { store, session, requests, stops, send, writes } = harness({ humanColor: 'black' });
+  const takeBack = store.takeBack;
+  store.takeBack = async input => { await takeBack(input); throw Error('Lost acknowledgement'); };
+  session.resume();
+  session.play('e8d7');
+  await immediate();
+  const [reply] = requests;
+  session.takeBack();
+  send(reply, 'complete', { bestMove: 'a1a2' });
+  await immediate();
+  assert.deepEqual(stops, [['stockfish', reply.id]]);
+  assert.equal(session.snapshot().failedWrite, true);
+  session.retry();
+  await immediate();
+  assert.equal(session.snapshot().failedWrite, false);
+  assert.deepEqual(session.snapshot().saved.moves, []);
+  assert.equal(requests.length, 1);
+  assert.equal(writes.length, 1);
+  session.play('e8f7');
+  await immediate();
+  assert.deepEqual(requests.at(-1).moves, ['e8f7']);
 });

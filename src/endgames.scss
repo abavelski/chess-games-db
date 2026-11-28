@@ -29,6 +29,9 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
 
   .endgame-board-column { min-width: 0; }
   .endgame-board { width: 100%; aspect-ratio: 1; }
+  [aria-label="Endgame practice"] cg-board square.last-move {
+    background-color: rgb(163 190 56 / 35%);
+  }
   .endgame-board[role=button] { cursor: crosshair; }
   :is(.endgame-board, .endgame-advanced summary, textarea):focus-visible { outline: 2px solid #b98b4d; outline-offset: 2px; }
   .endgame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 10px 0; }
@@ -83,12 +86,9 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
   .endgame-score {
     margin: 0;
     padding: 0;
-    list-style: none;
     max-height: 16rem;
     overflow: auto;
-    li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; font-size: 12px; color: #33433a; }
-    li + li { border-top: 1px solid #eff0eb; }
-    span { color: #56685c; }
+    .review-move-detail { margin-inline-start: 6px; font-size: 11px; opacity: .8; }
   }
 
   .endgame-review-details { max-height: 100%; overflow: auto; padding: 14px; }

@@ -5,7 +5,8 @@ param(
     [string]$ShareDirectory = 'Z:\ChessExplorer\updates',
     [string]$DatabaseConfig,
     [string]$PythonPath,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$NoBackup
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -23,6 +24,17 @@ function Find-Python {
     $bundled = Join-Path $parent '.runtime/maia/Scripts/python.exe'
     if (Test-Path -LiteralPath $bundled -PathType Leaf) { return $bundled }
     return 'python.exe'
+}
+function Remove-AppBackups {
+    $namePattern = '^' + [regex]::Escape($leaf) + '\.before-update-[a-f0-9]{32}$'
+    foreach ($directory in (Get-ChildItem -LiteralPath $parent -Directory -Force -Filter "$leaf.before-update-*")) {
+        if ($directory.Name -notmatch $namePattern) { continue }
+        $resolved = (Resolve-Path -LiteralPath $directory.FullName).Path
+        if ((Split-Path $resolved -Parent) -ne $parent -or $directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            throw "Unexpected app backup path: $resolved"
+        }
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
 }
 try {
     $journal = Join-Path $parent ".$leaf-release-journal.json"
@@ -47,6 +59,7 @@ try {
     $databases = @()
     $configHash = ''
     if ($release.PSObject.Properties['databases']) {
+        if ($NoBackup) { throw '-NoBackup requires an app-only release.' }
         $databases = @($release.databases)
         if (-not $DatabaseConfig) { $DatabaseConfig = Join-Path $parent 'database-updates.json' }
         if (-not (Test-Path -LiteralPath $DatabaseConfig -PathType Leaf)) {
@@ -66,6 +79,10 @@ try {
             if ($target.StartsWith('\\')) { throw 'Receiving databases must be on a local disk, not a network share.' }
         }
     }
+    if ($NoBackup -and -not $CheckOnly) {
+        if (Get-Process -Name 'Annotated Games Explorer' -ErrorAction SilentlyContinue) { throw 'Close Annotated Games Explorer, then run the updater again.' }
+        Remove-AppBackups
+    }
     $receipt = Join-Path $app '.network-update.json'
     if (Test-Path -LiteralPath $receipt) {
         $installed = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -84,6 +101,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $replacement = Join-Path $stage 'app'
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $replacement)
+    Remove-Item -LiteralPath $zip -Force
     foreach ($file in @($exe, 'resources/app.asar')) {
         if (-not (Test-Path -LiteralPath (Join-Path $replacement $file) -PathType Leaf)) { throw "Incomplete update: $file" }
     }
@@ -113,7 +131,8 @@ try {
     try { [IO.Directory]::Move($replacement, $app) }
     catch { [IO.Directory]::Move($backup, $app); throw }
     Write-Host "Installed app $($release.version). Start the app as usual."
-    Write-Host "Previous app saved in: $backup"
+    if ($NoBackup) { Remove-AppBackups }
+    else { Write-Host "Previous app saved in: $backup" }
 } finally {
     $lock.Dispose()
     if ($stage -and (Test-Path -LiteralPath $stage)) {

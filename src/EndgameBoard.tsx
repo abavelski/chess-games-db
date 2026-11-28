@@ -28,6 +28,11 @@ const brushes = new Set(['green', 'red', 'blue', 'yellow']);
 export const endgamePieceDragType = 'application/x-endgame-piece';
 export const drawingHelp = 'Right-drag for arrows or right-click for square marks. Use Shift, Alt or both for red, blue or yellow.';
 
+function lastMoveSquares(current?: AnalysisPosition): Key[] | undefined {
+  const last = current?.moves.at(-1);
+  return last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined;
+}
+
 export function EndgameBoard(props: Props) {
   const { fen, orientation, active, shapes, onShapes, current, free, onMove, onPlace, autoShapes, thumbnail } = props;
   const internalHost = useRef<HTMLDivElement>(null), ground = useRef<Api | null>(null);
@@ -44,7 +49,11 @@ export function EndgameBoard(props: Props) {
       animation: { enabled: false }, premovable: { enabled: false },
       movable: { events: { after: (from, to) => {
         const live = callbacks.current;
-        ground.current?.set({ fen: live.fen });
+        ground.current?.set({
+          fen: live.fen, turnColor: live.current?.turn ?? 'white',
+          lastMove: lastMoveSquares(live.current), check: live.current?.position.isCheck() ?? false,
+          drawable: { shapes: (live.shapes ?? []) as DrawShape[] },
+        });
         if (live.active) live.onMove?.(from, to);
       } } },
       drawable: { eraseOnMovablePieceClick: false, defaultSnapToValidMove: false, onChange: shapes => {
@@ -80,11 +89,10 @@ export function EndgameBoard(props: Props) {
 
   useLayoutEffect(() => {
     const movable = active && !!onMove;
-    const last = current?.moves.at(-1);
     ground.current?.set({
       fen, orientation, autoCastle: !free, turnColor: current?.turn ?? 'white',
       check: current?.position.isCheck() ?? false, selected: undefined,
-      lastMove: last ? [last.slice(0, 2) as Key, last.slice(2, 4) as Key] : undefined,
+      lastMove: lastMoveSquares(current),
       movable: { free: !!free, color: movable ? free ? 'both' : current?.turn : undefined,
         showDests: !free, dests: current && movable ? chessgroundDests(current.position) : new Map() },
       draggable: { enabled: movable }, selectable: { enabled: movable },

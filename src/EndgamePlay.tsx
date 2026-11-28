@@ -5,6 +5,9 @@ import type { Color } from 'chessops/types';
 import { appendMove, replayPosition } from './analysis.mjs';
 import { pieceGameOutcome } from './piece-game.mjs';
 import { createEndgameSession } from './endgame-session.mjs';
+import { endgamePgn } from '../lib/endgames/pgn.mjs';
+import { reviewPgn } from './pgn.mjs';
+import { ReviewMoves } from './ReviewMoves';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
 import { EndgameBoardLayout } from './EndgameBoardLayout';
 import { colorName, EndgameOpponentFields, opponentName, PromotionPicker, useEngineAvailability, type EndgameLeaveGuard } from './EndgameControls';
@@ -22,10 +25,21 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
   const promotionRef = useRef<HTMLButtonElement>(null);
   const settings = useEngineAvailability(active && !busy, opponent.engine);
   const current = useMemo(() => replayPosition(saved.initialFen, saved.moves.map(move => move.uci)), [saved.initialFen, saved.moves]);
+  const score = useMemo(() => {
+    const { tokens } = reviewPgn(endgamePgn(saved, { scoreOnly: true }));
+    const paths = tokens.filter(token => token.type === 'move').map(token => token.path);
+    const details = new Map<string, string>();
+    saved.moves.forEach((move, index) => {
+      const path = paths[index];
+      if (path && move.engine) details.set(path, opponentName({ engine: move.engine, rating: move.rating }));
+    });
+    return { tokens, path: paths.at(-1) ?? '', details };
+  }, [saved]);
   const outcome = useMemo(() => pieceGameOutcome(current), [current]);
   const shapes = saved.annotations[saved.moves.length]?.shapes;
   const humanTurn = current.turn === saved.humanColor;
   const canMove = active && playing && !busy && !error && !promotion && humanTurn && saved.state === 'unfinished';
+  const canTakeBack = active && !busy && !failedWrite && saved.moves.some(move => move.actor === 'human');
 
   useLayoutEffect(() => {
     session.resume();
@@ -60,8 +74,7 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
   const status = busy ? 'Saving…' : saved.state !== 'unfinished' ?
     (saved.result === '*' ? 'Practice ended' : saved.result) + ' · ' + saved.reason :
     !playing ? 'Practice paused' : thinking ? opponentName(saved) + ' is thinking…' :
-    humanTurn ? (current.position.isCheck() ? 'Your turn · check' : 'Your turn') : colorName(current.turn) + ' to move';
-  const startPly = (Number(saved.initialFen.split(' ')[5]) - 1) * 2 + (saved.initialFen.split(' ')[1] === 'b' ? 1 : 0);
+    humanTurn && current.position.isCheck() ? 'Check' : null;
 
   return <EndgameBoardLayout label="Endgame practice"
     board={<EndgameBoard fen={current.moves.length ? current.fen : saved.initialFen} current={current} shapes={shapes}
@@ -75,7 +88,7 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
       <p className="endgame-help">{drawingHelp}</p>
     </>}>
     <div className="filters-panel endgame-fields endgame-side-panel">
-      <p role="status" className="endgame-play-status endgame-feedback notice">{status}</p>
+      {status && <p role="status" className="endgame-play-status endgame-feedback notice">{status}</p>}
       <p className="endgame-help">You play {colorName(saved.humanColor)} · {saved.moves.length} plies</p>
       {error && <div role="alert" className="notice error endgame-recovery"><p>{error}</p>
         <div className="endgame-actions">
@@ -96,13 +109,13 @@ export function EndgamePlay({ initial, active, onAnalyse, onGuard }: {
           <button type="button" className="secondary-button endgame-danger" disabled={busy || failedWrite} onClick={() => session.finish('abandon')}>End practice</button>
         </div>
       </>}
-      <div className="endgame-actions"><button type="button" className="secondary-button" disabled={busy || failedWrite} onClick={() => { session.pause(); onAnalyse(saved); }}>Analyse</button></div>
-      <ol className="endgame-score results-panel" aria-label="Played moves">
-        {saved.moves.map((move, i) => <li key={move.ply}>
-          <strong>{Math.floor((startPly + i) / 2) + 1}{(startPly + i) % 2 ? '…' : '.'} {saved.sans[i]}</strong>
-          {move.engine && <span>{opponentName({ engine: move.engine, rating: move.rating })}</span>}
-        </li>)}
-      </ol>
+      <div className="endgame-actions">
+        <button type="button" className="secondary-button" disabled={!canTakeBack} onClick={() => { setPromotion(undefined); session.takeBack(); }}>Take back</button>
+        <button type="button" className="secondary-button" disabled={busy || failedWrite} onClick={() => { session.pause(); onAnalyse(saved); }}>Analyse</button>
+      </div>
+      <section className="endgame-score results-panel" aria-label="Played moves">
+        <ReviewMoves tokens={score.tokens} path={score.path} moveDetails={score.details} />
+      </section>
     </div>
   </EndgameBoardLayout>;
 }

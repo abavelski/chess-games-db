@@ -48,6 +48,12 @@ try {
     Assert ((Get-Content -LiteralPath (Join-Path $install '.network-update.json') -Raw | ConvertFrom-Json).id -ne $latest.id) 'Failed update changed installed receipt'
     Assert (@(Get-ChildItem -LiteralPath (Join-Path $fixture 'son') -Directory -Filter 'app.before-update-*').Count -eq 2) 'Failed update touched app'
     Assert (@(Get-ChildItem -LiteralPath (Join-Path $fixture 'son') -Directory -Filter '.app-update-*').Count -eq 0) 'Staging files left behind'
+    Run-Script $publish @('-ShareDirectory', $share, '-SkipBuild')
+    Run-Script $update @('-ShareDirectory', $share, '-InstallDirectory', $install, '-NoBackup', '-CheckOnly')
+    Assert (@(Get-ChildItem -LiteralPath (Join-Path $fixture 'son') -Directory -Filter 'app.before-update-*').Count -eq 2) 'Preflight deleted backups'
+    Run-Script $update @('-ShareDirectory', $share, '-InstallDirectory', $install, '-NoBackup')
+    Assert (@(Get-ChildItem -LiteralPath (Join-Path $fixture 'son') -Directory -Filter 'app.before-update-*').Count -eq 0) 'NoBackup retained app backups'
+    Assert ((Get-Content -LiteralPath (Join-Path $fixture 'son/database.sqlite3')) -eq 'personal data') 'NoBackup changed the game database'
     Write-Host 'Windows app publish/update integration checks passed.'
 } finally {
     $resolved = (Resolve-Path -LiteralPath $fixture).Path

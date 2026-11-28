@@ -30,6 +30,37 @@ Hardware selection follows [PyTorch's 2.11 support matrix](https://dev-discuss.p
 
 ## App updates over your local network
 
+### Games, Openings and Endgames release
+
+To build and publish the portable app with the My Studies and Maia workspaces hidden, run this on the development PC:
+
+```powershell
+$env:VITE_HIDE_MENU = 'studies,maia'
+try { & .\scripts\publish-windows-update.ps1 }
+finally { Remove-Item Env:VITE_HIDE_MENU }
+```
+
+Publish `data\opening-study\opening-library.sqlite3` separately as the single file inside `Z:\ChessExplorer\opening-library.zip`. Publish the database's `.sha256` file alongside the ZIP. The Openings library is separate from the two Games archives.
+
+On the receiving PC, close the app. Copy `Z:\ChessExplorer\updates\Update.bat` beside the existing `Start.bat`, then open PowerShell in that folder and run:
+
+```powershell
+.\Update.bat -NoBackup
+```
+
+This clears earlier app-update backups and removes the previous app after the new app is in place. Allow about 1 GB of temporary space for the app ZIP and its extracted files. If you have old game archive backups from a prior database update, delete the files named `<database filename>.before-update-<id>` beside your active game archives to reclaim their space.
+
+Extract the library directly from `Z:` to a local folder outside `app` to avoid storing the ZIP on the receiving PC. Allow about 7.4 GB for the library. If you already have an older copy, remove it first to save space. For example:
+
+```powershell
+New-Item -ItemType Directory -Force 'C:\ChessExplorer\data' | Out-Null
+tar.exe -xf 'Z:\ChessExplorer\opening-library.zip' -C 'C:\ChessExplorer\data'
+```
+
+Launch `app\Annotated Games Explorer.exe`, then select **Openings → Open opening library** and choose the extracted `opening-library.sqlite3`. Use **Games** for your existing game archives and **Endgames** for the new workspace. The existing Stockfish setup can be used for Endgames practice.
+
+If this PC only uses Stockfish, you can remove the bootstrap bundle's `.runtime` folder to reclaim the space used by Maia, Python and their download cache. Launch the app EXE directly afterward because `Start.bat` runs the bootstrap and recreates that runtime. Keep the `stockfish` folder and the current engine profile. If `%APPDATA%\chess-books-explorer\engines.json.before-bundle` exists, that file is an old engine-profile backup.
+
 ### App plus both existing position indexes, preserving study work
 
 For this checkout's `annotated-games-v7-final.sqlite3` and `megabase-all-ru-en.sqlite3`, run on the development PC:
@@ -113,7 +144,7 @@ The updater downloads and verifies the ZIP locally before replacing the app fold
 
 Keep databases, engines, `.runtime`, and setup files **outside the app folder**, as in the bootstrap bundle. They and the user's AppData settings are preserved. Select only the bundle's `app` folder, never the entire bundle. This updater is for portable folders; for an app installed with the NSIS installer, use a newly built installer instead.
 
-Each successful update keeps the previous app in a sibling `app.before-update-<id>` folder. To roll back, close the app, move the current `app` folder aside, and rename that backup to `app`. You can delete old backup folders after checking an update. Published ZIPs are also retained on the share; keep the ZIP referenced by `latest.json` and remove older ones as desired. The shared folder should be writable only by people you trust to publish executable app updates.
+By default, each successful update keeps the previous app in a sibling `app.before-update-<id>` folder. To roll back, close the app, move the current `app` folder aside, and rename that backup to `app`. For app-only updates, `Update.bat -NoBackup` removes app-update backups, including ones left by previous updates. Published ZIPs are retained on the share. Keep the ZIP referenced by `latest.json` and remove older ones as desired. The shared folder should be writable only by people you trust to publish executable app updates.
 
 The manual installer procedure follows if you prefer separate components.
 

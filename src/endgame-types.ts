@@ -26,6 +26,7 @@ interface EndgamesAPI {
   get(input: Target): Promise<EndgameAttempt>;
   create(input: EndgameDraft): Promise<EndgameAttempt>;
   appendMove(input: Version & { expectedPly: number; uci: string; actor: EndgameMove['actor']; engine?: EngineName; rating?: number | null }): Promise<EndgameAttempt>;
+  takeBack(input: Version & { expectedPly: number }): Promise<EndgameAttempt>;
   setOpponent(input: Version & EndgameOpponent): Promise<EndgameAttempt>;
   setAnnotations(input: Version & { ply: number; annotation: EndgameAnnotation }): Promise<EndgameAttempt>;
   finish(input: Version & { reason: 'claim' | 'resign' | 'abandon' }): Promise<EndgameAttempt>;

@@ -42,8 +42,7 @@ export function createEndgameSession(initial, store, engines) {
     failed = undefined;
     const next = queuedOpponent;
     queuedOpponent = undefined;
-    publish({ saved, busy: false, error: '', failedWrite: false, opponent: next ?? saved,
-      playing: state.playing && saved.state === 'unfinished' });
+    publish({ saved, busy: false, error: '', failedWrite: false, opponent: next ?? saved });
     if (next && saved.state === 'unfinished' && !sameOpponent(next, saved)) setOpponent(next);
     else {
       if (next) publish({ opponent: saved });
@@ -94,7 +93,17 @@ export function createEndgameSession(initial, store, engines) {
       search();
     },
     pause: () => { stop(); publish({ playing: false, thinking: false }); },
-    play: uci => { if (state.playing && !state.error) append(uci, 'human'); },
+    play: uci => {
+      if (state.playing && !state.error && state.saved.state === 'unfinished') append(uci, 'human');
+    },
+    takeBack: () => {
+      const { moves, revision } = state.saved;
+      const remaining = moves.findLastIndex(move => move.actor === 'human');
+      if (remaining < 0) return;
+      mutate('takeBack', { expectedPly: moves.length }, saved =>
+        saved.revision === revision + 1 && saved.state === 'unfinished' && saved.moves.length === remaining &&
+        saved.moves.every((move, index) => move.uci === moves[index].uci));
+    },
     setOpponent,
     setShapes: shapes => {
       const ply = state.saved.moves.length;

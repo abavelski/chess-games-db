@@ -31,6 +31,7 @@ export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, a
     get,
     create: input => store.create(input),
     appendMove: input => store.appendMove(input),
+    takeBack: input => store.takeBack(input),
     setOpponent: input => store.setOpponent(input),
     setAnnotations: input => store.setAnnotations(input),
     finish: input => store.finish(input),
