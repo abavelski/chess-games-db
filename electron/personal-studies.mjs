@@ -1,7 +1,8 @@
 import { join } from 'node:path';
-import { openSync, readSync, closeSync, fstatSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
+import { openPgnFile } from './pgn-file.mjs';
 import { PersonalStudiesStore } from '../lib/personal-studies/storage.mjs';
-import { object, validatePgn, MAX_PGN_BYTES } from '../lib/personal-studies/validation.mjs';
+import { object, validatePgn } from '../lib/personal-studies/validation.mjs';
 
 export function registerPersonalStudies({ app, ipcMain, authorize, dialog, getWindow, clipboard }) {
  const store=new PersonalStudiesStore(join(app.getPath('userData'),'personal-studies.sqlite3'));
@@ -20,17 +21,9 @@ export function registerPersonalStudies({ app, ipcMain, authorize, dialog, getWi
    return {canceled:false};
   },
   openPgn:async()=>{
-   const answer=await dialog.showOpenDialog(getWindow(),{title:'Import one game / Lichess chapter PGN',properties:['openFile'],filters:[{name:'PGN',extensions:['pgn']}]});
-   if(answer.canceled||!answer.filePaths.length)return {canceled:true};
-   const fd=openSync(answer.filePaths[0],'r');
-   try{
-    if(!fstatSync(fd).isFile()||fstatSync(fd).size>MAX_PGN_BYTES)throw Error('Select a PGN file up to 2 MiB.');
-    const data=Buffer.alloc(MAX_PGN_BYTES+1);let size=0,n;
-    while(size<data.length&&(n=readSync(fd,data,size,data.length-size,null))>0)size+=n;
-    if(size>MAX_PGN_BYTES)throw Error('PGN file exceeds 2 MiB.');
-    let pgn;try{pgn=new TextDecoder('utf-8',{fatal:true}).decode(data.subarray(0,size));}catch{throw Error('PGN file must use UTF-8 encoding.');}
-    validatePgn(pgn);return {canceled:false,pgn};
-   }finally{closeSync(fd);}
+   const answer=await openPgnFile(dialog,getWindow(),'Import one game / Lichess chapter PGN');
+   if(!answer.canceled)validatePgn(answer.pgn);
+   return answer;
   },
   status:()=>{store.open();return {path:store.path,schemaVersion:1};},
   list:request=>store.list(request),

@@ -25,3 +25,16 @@ On macOS use a JDK 21+ and Maven on PATH. On Windows run `python` instead of
 from PowerShell. Java classpaths use the platform separator (`:` or `;`), never a
 hard-coded separator. Quote paths with spaces/Unicode in both shells. User paths
 are relative to the invocation directory; tool resources are module-relative.
+
+To import a ChessBase book into Endgames after tool setup, run:
+
+```sh
+npm run import:endgames -- --input BOOK.cbv --target /path/to/endgames.sqlite3 --title "Book title"
+```
+
+On Windows the development app's default target is
+`$env:APPDATA/chess-books-explorer/endgames.sqlite3`. The command imports
+annotated scores and standalone positions together, skips text-only guide entries,
+and skips scores already present on a rerun. It removes its staging directory when finished.
+Use `--refresh` with the same book title to refresh its saved commentary in place.
+The refresh verifies that each record has the same source headers and move tree.

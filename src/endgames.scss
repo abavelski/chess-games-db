@@ -1,4 +1,4 @@
-:root:has(.workspace-root[data-workspace=endgames]) { scrollbar-gutter: stable; }
+:root:has(.workspace-root[data-workspace=endgames]):not(:has(.endgames-workspace > .endgame-layout)) { scrollbar-gutter: stable; }
 body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
 
 .endgames-workspace {
@@ -9,6 +9,7 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
 
   .workspace-heading h1 { min-width: 0; overflow-wrap: anywhere; }
   .workspace-heading h1:focus { outline: none; }
+  .workspace-heading > .endgame-actions { justify-content: flex-end; margin: 0; }
   .workspace-empty { margin: 12px 0; }
   .notice { margin: 0; }
   > .notice { margin-bottom: 12px; }
@@ -20,14 +21,34 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
 
   .endgame-layout {
     display: grid;
-    --review-board-size: min(58vw, 64vh);
-    grid-template-columns: minmax(0, var(--review-board-size)) minmax(0, 1fr);
-    height: max(445px, calc(100dvh - 135px));
-    gap: clamp(16px, 2vw, 24px);
+    --review-board-size: min(calc(100dvh - 190px), calc(64vw - 20px));
+    grid-template-columns: var(--review-board-size) minmax(280px, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    gap: 10px;
     align-items: start;
   }
 
+  &:has(> .endgame-layout) {
+    max-width: none;
+    height: calc(100dvh - 44px);
+    margin: 0;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+
+    > .workspace-heading {
+      flex-shrink: 0;
+      gap: 12px;
+      margin-bottom: 8px;
+      padding-inline: 4px;
+    }
+    > .workspace-heading h1 { font: 500 clamp(18px, 1.7vw, 24px)/1.15 Georgia, serif; }
+  }
+
   .endgame-board-column { min-width: 0; }
+  .review-board-footer > .endgame-fields { gap: 6px; }
   .endgame-board { width: 100%; aspect-ratio: 1; }
   [aria-label="Endgame practice"] cg-board square.last-move {
     background-color: rgb(163 190 56 / 35%);
@@ -79,6 +100,7 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
   .pagination { padding-inline: 0; }
   .pagination span { color: #56685c; }
   .endgame-dialog { max-width: min(440px, 90vw); }
+  .endgame-dialog.endgame-import { max-width: min(620px, 90vw); }
   .endgame-dialog h2 { margin: 0; font: 24px Georgia, serif; }
   .endgame-dialog p { overflow-wrap: anywhere; }
   .workspace-dialog-actions { flex-wrap: wrap; }
@@ -91,14 +113,25 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
     .review-move-detail { margin-inline-start: 6px; font-size: 11px; opacity: .8; }
   }
 
-  .endgame-review-details { max-height: 100%; overflow: auto; padding: 14px; }
-  .endgame-review-details .review-analysis { max-height: none; overflow: visible; padding: 0 0 10px; }
-  .endgame-transcript { max-height: 13rem; min-height: 2rem; overflow: auto; }
+  .endgame-review-details {
+    align-self: stretch;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: auto;
+    padding: 10px;
+
+    > :not(.endgame-transcript) { flex-shrink: 0; }
+    .review-analysis { padding: 0 0 8px; }
+  }
+  .endgame-transcript { min-height: 2rem; }
   .endgame-transcript > p { margin: 0; font-size: 12px; color: #56685c; }
   .endgame-review-status { color: #33433a; font-size: 12px; font-weight: 680; }
 
   @media (max-width: 760px) {
-    .endgame-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+    &:has(> .endgame-layout) { height: auto; }
+    .endgame-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
     .endgame-board-column { width: min(100%, var(--review-board-size)); }
     .endgame-attempts li { grid-template-columns: 68px minmax(0, 1fr); }
     .endgame-attempts li .endgame-actions { grid-column: 2; justify-content: flex-start; }

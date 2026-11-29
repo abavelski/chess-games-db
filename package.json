@@ -27,7 +27,8 @@
     "engines:verify": "node scripts/verify-local-engines.mjs",
     "test:engines:local": "npm run build && node scripts/start-electron.mjs tests/real-engine-desktop.mjs",
     "test:kindle:local": "npm run build && node scripts/start-electron.mjs tests/kindle-play-desktop-smoke.mjs --real-maia",
-    "import:games": "node scripts/run-archive-tool.mjs scripts/import-games.mjs"
+    "import:games": "node scripts/run-archive-tool.mjs scripts/import-games.mjs",
+    "import:endgames": "node scripts/run-archive-tool.mjs scripts/import-endgames.mjs"
   },
   "dependencies": {
     "@lichess-org/chessground": "10.4.2",

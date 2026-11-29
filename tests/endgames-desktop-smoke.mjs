@@ -1,5 +1,5 @@
 import { app, clipboard, dialog } from 'electron';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
@@ -13,7 +13,9 @@ configureFakeEngines(desktopTestDirectory(), { maiaFile: 'fake-playing-maia.mjs'
 const exportPath = join(desktopTestDirectory(), 'review.pgn');
 const backupPath = join(desktopTestDirectory(), 'review.sqlite3');
 const archivePath = join(desktopTestDirectory(), 'games.sqlite3');
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [archivePath] });
+const studyPath = join(desktopTestDirectory(), 'study.pgn');
+dialog.showOpenDialog = async (_window, options) => ({ canceled: false,
+  filePaths: [options.title === 'Import endgame PGN' ? studyPath : archivePath] });
 dialog.showSaveDialog = async (_window, options) => ({ canceled: false,
   filePath: options.defaultPath.endsWith('.pgn') ? exportPath : backupPath });
 const root = '4k3/8/8/8/8/8/8/R3K3 b - - 7 42';
@@ -382,9 +384,86 @@ async function smoke() {
       if (eg().querySelector('.endgame-board').dataset.fen !== boardFen) throw Error('Review was not restored');
     })()`);
     assert.deepEqual((await run(`endgames.get({ id: '${paused.id}' })`)).moves, paused.moves);
+
+    stage = 'annotated PGN and practice from a variation';
+    window.setSize(1740, 1000);
+    const studyPgn = `[Event "Rook defence study"]
+[SetUp "1"]
+[FEN "${root}"]
+
+{Starting diagram.} 42... Kd7! {[%eval 1.25] Main line.}
+(42... Kf7 {[%csl Rf7] Try this defence.} 43. Ra7+) (42... -- {Hypothetical pass.} 43. Ra7) 43. Ra7+ *`;
+    writeFileSync(studyPath, studyPgn);
+    const study = await run(`(async () => {
+      egButton('Back to attempts').click();
+      await waitEndgames(() => egButton('Import PGN'));
+      egButton('Import PGN').click();
+      await waitEndgames(() => egButton('Choose PGN file'));
+      egSet('Paste one annotated PGN', '1. e5 *');
+      await waitEndgames(() => !egButton('Import and analyse').disabled);
+      egButton('Import and analyse').click();
+      await waitEndgames(() => eg().querySelector('dialog [role="alert"]')?.textContent.includes('Illegal study move'));
+      egButton('Choose PGN file').click();
+      await waitEndgames(() => egInput('Paste one annotated PGN').value.startsWith('[Event'));
+      egButton('Import and analyse').click();
+      await waitEndgames(() => egButton('Practice from start'));
+      await waitEndgames(() => {
+        const layout = eg().querySelector('.endgame-layout').getBoundingClientRect();
+        const panel = eg().querySelector('.endgame-review-details').getBoundingClientRect();
+        const transcript = eg().querySelector('.endgame-transcript').getBoundingClientRect();
+        const footer = eg().querySelector('.review-board-footer').getBoundingClientRect();
+        return layout.left <= 12 && innerWidth - panel.right <= 12 && innerHeight - panel.bottom <= 12 &&
+          Math.abs(panel.bottom - footer.bottom) <= 12 && transcript.height >= panel.height * .65 &&
+          document.documentElement.scrollHeight <= innerHeight + 1;
+      });
+      const board = () => eg().querySelector('.endgame-board');
+      const fen = () => board().dataset.fen;
+      if (fen() !== '${root}' || !eg().textContent.includes('Starting diagram.') ||
+          !eg().textContent.includes('Try this defence.') || !eg().textContent.includes('+1.25'))
+        throw Error('Imported annotations or starting position are missing');
+      const pass = [...eg().querySelectorAll('.review-move.in-variation')].find(move => move.textContent.includes('--'));
+      pass.click();
+      const passFen = '4k3/8/8/8/8/8/8/R3K3 w - - 8 43';
+      await waitEndgames(() => fen() === passFen);
+      egButton('Practice from here').click();
+      await waitEndgames(() => egButton('Start practice'));
+      if (egInput('Position FEN').value !== passFen) throw Error('Incorrect position after hypothetical pass');
+      egButton('Back to analysis').click();
+      await waitEndgames(() => egButton('Next') && fen() === passFen);
+      egButton('Next').click();
+      await waitEndgames(() => fen().startsWith('4k3/R7/'));
+      const branch = eg().querySelector('.review-move.in-variation');
+      branch.click();
+      await waitEndgames(() => branch.getAttribute('aria-current') === 'step' && board().querySelector('svg circle'));
+      const branchFen = '8/5k2/8/8/8/8/8/R3K3 w - - 8 43';
+      if (fen() !== branchFen) throw Error('Selected the wrong variation position');
+      egButton('Next').click();
+      await waitEndgames(() => fen().startsWith('8/R4k2/'));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+      await waitEndgames(() => fen() === branchFen);
+      egButton('Practice from start').click();
+      await waitEndgames(() => egButton('Start practice'));
+      if (egInput('Position FEN').value !== '${root}' || egInput('Play as').value !== 'black') throw Error('Incorrect practice root');
+      egButton('Back to analysis').click();
+      await waitEndgames(() => egButton('Practice from here') && fen() === branchFen);
+      egButton('Practice from here').click();
+      await waitEndgames(() => egButton('Start practice'));
+      if (egInput('Position FEN').value !== branchFen || egInput('Play as').value !== 'white') throw Error('Incorrect practice variation');
+      egButton('Start practice').click();
+      await waitEndgames(() => egButton('Pause') && fen() === branchFen);
+      const rows = (await endgames.list({})).rows.filter(row => row.title === 'Rook defence study');
+      const imported = rows.find(row => row.isStudy);
+      const practice = rows.find(row => !row.isStudy);
+      if (practice?.initialFen !== branchFen || imported?.plyCount !== 2) throw Error('Practice did not save as a separate attempt');
+      egButton('Back to analysis').click();
+      await waitEndgames(() => egButton('Practice from here') && fen() === branchFen);
+      return endgames.get({ id: imported.id });
+    })()`);
+    assert.equal(study.studyPgn, studyPgn);
+    assert.deepEqual(study.moves, []);
     assert.deepEqual(readFileSync(archivePath), archiveBefore);
     assert.deepEqual(await run('personalStudies.list({})'), studiesBefore);
-    console.log('Endgames desktop smoke passed for setup, play, review, export, reload and workspace isolation.');
+    console.log('Endgames desktop smoke passed for setup, play, review, annotated PGN import, export, reload and workspace isolation.');
   } catch (error) { console.error('Endgames smoke failed during ' + stage, error); code = 1; }
   finally { clearTimeout(timeout); finishDesktopTest(app, code); }
 }

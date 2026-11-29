@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { EndgamesStore } from '../lib/endgames/storage.mjs';
+import { EndgamesStore, ENDGAMES_SCHEMA_VERSION } from '../lib/endgames/storage.mjs';
 import { requestFields } from '../lib/endgames/validation.mjs';
 import { endgamePgn } from '../lib/endgames/pgn.mjs';
+import { openPgnFile } from './pgn-file.mjs';
 
 export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, authorize }) {
   const store = new EndgamesStore(join(app.getPath('userData'), 'endgames.sqlite3'));
@@ -25,11 +26,13 @@ export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, a
     return { canceled: false };
   };
   const actions = {
-    status: () => { store.open(); return { schemaVersion: 1 }; },
+    status: () => { store.open(); return { schemaVersion: ENDGAMES_SCHEMA_VERSION }; },
     readClipboardImage,
     list: input => store.list(input),
     get,
     create: input => store.create(input),
+    openPgn: () => openPgnFile(dialog, getWindow(), 'Import endgame PGN'),
+    importStudy: input => store.importStudy(input),
     appendMove: input => store.appendMove(input),
     takeBack: input => store.takeBack(input),
     setOpponent: input => store.setOpponent(input),

@@ -86,6 +86,47 @@ test('terminal outcomes and storage failures are atomic', t => {
   assert.equal(store.finish({...target(fresh), reason: 'abandon'}).result, '*');
 });
 
+test('upgrades existing attempts and saves a custom-FEN study with its original variations', async t => {
+  const { dir, store } = fixture(t);
+  const existing = store.create(draft);
+  store.open().exec('DROP TABLE attempt_studies; PRAGMA user_version = 1;');
+  store.close();
+  assert.deepEqual(store.get(existing.id), existing);
+
+  const pgn = `[Event "Rook study"]
+[SetUp "1"]
+[FEN "${draft.initialFen}"]
+
+{Start here.} 42... Kd7! {Main line.} (42... Kf7 {[%csl Rf7] Try this defence.}) 43. O-O *`;
+  assert.throws(() => store.importStudy({ pgn: pgn.replace('Kf7', 'Kf2') }), /Illegal study move/);
+  assert.throws(() => store.importStudy({ pgn: pgn + '\n\n1. e4 *' }), /Only one game/);
+  assert.equal(store.list().total, 1);
+  const study = store.importStudy({ pgn });
+  assert.equal(study.title, 'Rook study');
+  assert.equal(study.initialFen, draft.initialFen);
+  assert.equal(study.humanColor, 'black');
+  assert.equal(endgamePgn(study), pgn);
+  const corrected = pgn.replace('Try this defence.', 'Try this defence first.');
+  const refreshed = store.refreshStudy({ ...target(study), pgn: corrected });
+  assert.equal(refreshed.id, study.id);
+  assert.equal(refreshed.revision, study.revision + 1);
+  assert.equal(endgamePgn(refreshed), corrected);
+  assert.throws(() => store.refreshStudy({ ...target(refreshed), pgn: corrected.replace('Kf7', 'Kf8') }), /move tree/);
+  assert.deepEqual(study.moves, []);
+  const row = store.list().rows.find(row => row.id === study.id);
+  assert.equal(row.isStudy, 1);
+  assert.equal(row.plyCount, 2);
+  assert.notEqual(row.state, 'unfinished');
+  assert.equal(store.importStudy({ pgn: pgn.slice(0, -1) }).studyPgn, pgn.slice(0, -2));
+
+  const backupPath = join(dir, 'backup.sqlite3');
+  await store.backup(backupPath);
+  const backup = new EndgamesStore(backupPath);
+  try { assert.deepEqual(backup.get(study.id), refreshed); } finally { backup.close(); }
+  store.delete(target(refreshed));
+  assert.equal(store.open().prepare('SELECT count(*) AS count FROM attempt_studies WHERE attemptId = ?').get(study.id).count, 0);
+});
+
 test('take back removes the last player move and its reply but keeps the earlier position and markings', t => {
   const { store } = fixture(t);
   const root = store.create(draft);

@@ -12,9 +12,10 @@ export interface EndgameHeader extends Omit<EndgameDraft, 'annotation'> {
   id: string; revision: number; createdAt: string; updatedAt: string;
   state: 'unfinished' | 'finished' | 'abandoned'; result: PieceGameOutcome['result']; reason: string | null;
 }
-export interface EndgameSummary extends EndgameHeader { plyCount: number; lastPlayedAt: string; lastEngine: EngineName | null; lastRating: number | null }
+export interface EndgameSummary extends EndgameHeader { isStudy: 0 | 1; plyCount: number; lastPlayedAt: string; lastEngine: EngineName | null; lastRating: number | null }
 export interface EndgameMove { ply: number; uci: string; actor: 'human' | 'engine'; engine: EngineName | null; rating: number | null; createdAt: string }
 export interface EndgameAttempt extends EndgameHeader {
+  studyPgn?: string;
   moves: EndgameMove[]; annotations: Record<number, EndgameAnnotation | undefined>; sans: string[]; tailFen: string;
 }
 interface Target { id: string }
@@ -25,6 +26,8 @@ interface EndgamesAPI {
   list(input: { offset?: number; limit?: number }): Promise<{ rows: EndgameSummary[]; offset: number; limit: number; total: number }>;
   get(input: Target): Promise<EndgameAttempt>;
   create(input: EndgameDraft): Promise<EndgameAttempt>;
+  openPgn(): Promise<{ canceled: true } | { canceled: false; pgn: string }>;
+  importStudy(input: { pgn: string; title?: string }): Promise<EndgameAttempt>;
   appendMove(input: Version & { expectedPly: number; uci: string; actor: EndgameMove['actor']; engine?: EngineName; rating?: number | null }): Promise<EndgameAttempt>;
   takeBack(input: Version & { expectedPly: number }): Promise<EndgameAttempt>;
   setOpponent(input: Version & EndgameOpponent): Promise<EndgameAttempt>;

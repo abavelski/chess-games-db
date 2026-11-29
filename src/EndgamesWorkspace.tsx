@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, DatabaseBackup, Plus } from 'lucide-react';
-import { EndgameAnalysis } from './EndgameAnalysis';
+import { ArrowLeft, DatabaseBackup, FileUp, Plus } from 'lucide-react';
+import { EndgameAnalysis, type EndgameReviewPosition } from './EndgameAnalysis';
+import { EndgameImportDialog } from './EndgameImportDialog';
 import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
 import { EndgameBoard } from './EndgameBoard';
@@ -9,7 +10,11 @@ import { EMPTY_ENDGAME_FEN } from './endgame-position.mjs';
 import type { EndgameAttempt, EndgameDraft, EndgameHeader } from './endgame-types';
 import './endgames.scss';
 
-type Screen = { mode: 'list' } | { mode: 'setup'; initial: EndgameDraft } | { mode: 'analysis' | 'play'; saved: EndgameAttempt };
+type Review = { saved: EndgameAttempt; position: EndgameReviewPosition };
+type Screen = { mode: 'list' }
+  | { mode: 'setup'; initial: EndgameDraft; backTo?: Review }
+  | { mode: 'analysis'; saved: EndgameAttempt; position?: EndgameReviewPosition; backTo?: Review }
+  | { mode: 'play'; saved: EndgameAttempt; backTo?: Review };
 const pageSize = 20;
 const fresh: EndgameDraft = { title: 'Endgame practice', initialFen: EMPTY_ENDGAME_FEN, humanColor: 'white', engine: 'stockfish', rating: null };
 
@@ -20,11 +25,16 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<EndgameHeader | null>(null);
   const running = useRef(false), generation = useRef(0), dirty = useRef(false);
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const guard = useRef<EndgameLeaveGuard | null>(null);
   const registerGuard = useCallback((check: EndgameLeaveGuard | null) => { guard.current = check; }, []);
+  function importBusy(value: boolean) {
+    running.current = value;
+    setBusy(value);
+  }
   const leaveStatus = useCallback(() => running.current ? 'busy' : dirty.current ? 'unsaved' : guard.current?.status() ?? 'ready', []);
   const requestLeave = useCallback((proceed: () => void) => {
     guard.current?.pause?.();
@@ -86,13 +96,27 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     catch (cause) { setError(String(cause)); }
     finally { running.current = false; setBusy(false); }
   }
-  const setup = (initial: EndgameDraft) => { dirty.current = false; setError(''); setScreen({ mode: 'setup', initial }); };
-  const open = (id: string, mode: 'analysis' | 'play') => void action(async () => setScreen({ mode, saved: await window.endgames.get({ id }) }));
+  const setup = (initial: EndgameDraft, backTo?: Review) => {
+    dirty.current = false;
+    setError('');
+    setScreen({ mode: 'setup', initial, backTo });
+  };
+  const open = (id: string, mode: 'analysis' | 'play', backTo?: Review) =>
+    void action(async () => setScreen({ mode, saved: await window.endgames.get({ id }), backTo }));
   function showList() {
     setError('');
     setScreen({ mode: 'list' });
   }
   const back = () => { if (requestLeave(showList)) showList(); };
+  const backToAnalysis = () => {
+    const previous = screen.mode !== 'list' && screen.backTo;
+    if (!previous) return;
+    const restore = () => {
+      setError('');
+      setScreen({ mode: 'analysis', ...previous });
+    };
+    if (requestLeave(restore)) restore();
+  };
   function discardAndLeave() {
     const proceed = pendingLeave;
     dirty.current = false;
@@ -104,13 +128,17 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
 
   return <main className="endgames-workspace" aria-label="Endgames">
     <header className="workspace-heading"><h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
-      {screen.mode !== 'list' && <button type="button" className="secondary-button" disabled={busy} onClick={back}><ArrowLeft size={16} aria-hidden="true" />Back to attempts</button>}
+      {screen.mode !== 'list' && <div className="endgame-actions">
+        {screen.backTo && <button type="button" className="secondary-button" disabled={busy} onClick={backToAnalysis}><ArrowLeft size={16} aria-hidden="true" />Back to analysis</button>}
+        <button type="button" className="secondary-button" disabled={busy} onClick={back}>{!screen.backTo && <ArrowLeft size={16} aria-hidden="true" />}Back to attempts</button>
+      </div>}
     </header>
     {error && <p role="alert" className="notice error">{error}</p>}
     {screen.mode === 'list' && <>
       {notice && <p className="notice endgame-feedback" role="status">{notice}</p>}
       <div className="endgame-actions">
         <button type="button" className="primary-button" disabled={busy} onClick={() => setup(fresh)}><Plus size={16} aria-hidden="true" />New position</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => { setError(''); setImporting(true); }}><FileUp size={16} aria-hidden="true" />Import PGN</button>
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void action(async () => {
           if (!(await window.endgames.backup()).canceled) setNotice('Endgames backup saved.');
         })}><DatabaseBackup size={16} aria-hidden="true" />Back up Endgames</button>
@@ -122,7 +150,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
         <div className="endgame-thumbnail"><EndgameBoard fen={row.initialFen} orientation={row.humanColor} active={false} thumbnail /></div>
         <div className="endgame-attempt-details"><h3><button type="button" className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button></h3>
           <p><time dateTime={row.lastPlayedAt}>{new Date(row.lastPlayedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
-          <p><span className="eco-tag">{row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span> {opponentName({
+          <p><span className="eco-tag">{row.isStudy ? 'Study' : row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span> {!row.isStudy && opponentName({
             engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
           })}</p>
         </div>
@@ -139,16 +167,21 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
         <button type="button" className="secondary-button" disabled={busy || offset + pageSize >= page.total} onClick={() => setOffset(offset + pageSize)}>Next page</button>
       </nav>}
     </>}
+    {active && importing && <EndgameImportDialog onBusy={importBusy} onClose={() => setImporting(false)} onImport={async input => {
+      const saved = await window.endgames.importStudy(input);
+      setScreen({ mode: 'analysis', saved });
+    }} />}
     {screen.mode === 'setup' && <EndgameSetup initial={screen.initial} active={active} busy={busy}
       onDirty={() => { dirty.current = true; }} onStart={draft => void action(async () => {
         const saved = await window.endgames.create(draft);
         dirty.current = false;
-        setScreen({ mode: saved.state === 'unfinished' ? 'play' : 'analysis', saved });
+        setScreen({ mode: saved.state === 'unfinished' ? 'play' : 'analysis', saved, backTo: screen.backTo });
       })} />}
     {screen.mode === 'play' && <EndgamePlay key={screen.saved.id} initial={screen.saved} active={active && !busy} onGuard={registerGuard}
-      onAnalyse={saved => { setError(''); setScreen({ mode: 'analysis', saved }); }} />}
+      onAnalyse={saved => { setError(''); setScreen({ mode: 'analysis', saved, backTo: screen.backTo }); }} />}
     {screen.mode === 'analysis' && <EndgameAnalysis key={screen.saved.id} initial={screen.saved} active={active && !busy} onGuard={registerGuard}
-      onResume={saved => open(saved.id, 'play')} />}
+      reviewPosition={screen.position} onResume={saved => open(saved.id, 'play', screen.backTo)}
+      onPractice={(draft, saved, position) => setup(draft, { saved, position })} />}
     {active && pendingLeave && <EndgameDiscardDialog onCancel={() => setPendingLeave(null)} onDiscard={discardAndLeave} />}
     {confirmDelete && <dialog className="workspace-dialog endgame-dialog" ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>

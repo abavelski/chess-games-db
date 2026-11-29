@@ -19,6 +19,7 @@ def main():
  p=argparse.ArgumentParser(description=__doc__)
  for name in ['input','classpath','uncbv','charset','languages','count','min-year','min-annotations']:
   p.add_argument('--'+name,required=True)
+ p.add_argument('--include-positions',action='store_true')
  args=p.parse_args()
  with tempfile.TemporaryDirectory(prefix='unified-extract-') as temporary:
   root=Path(temporary); source=Path(args.input).resolve()
@@ -28,6 +29,8 @@ def main():
   staged,actions=stage_metadata_recovery(source,root/'recovered')
   print(json.dumps({'protocol':1,'type':'recovery','actions':actions}),flush=True)
   command=['java','--enable-native-access=ALL-UNNAMED','-Dorg.slf4j.simpleLogger.defaultLogLevel=off']
+  if args.include_positions:
+   command.append('-Ddev.cb.includePositions=true')
   if any(a['action']=='pad_missing_optional_cbj' for a in actions):
    command.append('-Ddev.cb.recoverExtendedHeaders=true')
   command+=['-cp',args.classpath,'dev.cb.UnifiedExport',str(staged),args.count,args.min_annotations,args.min_year,args.languages,args.charset]

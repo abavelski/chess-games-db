@@ -1,5 +1,6 @@
 """Conservative fixes on disposable copies; never overwrite an input database."""
 from pathlib import Path
+import os
 import shutil
 import struct
 
@@ -14,7 +15,11 @@ def stage_metadata_recovery(cbh, destination):
     # which must have at least three characters (e.g. the exercise DB "T").
     staged_stem = cbh.stem.ljust(3, '_')
     actions = []
-    if staged_stem != cbh.stem:
+    if os.name == 'nt' and not staged_stem.isascii():
+        staged_stem = 'database'
+        actions.append({'file': cbh.name, 'action': 'alias_unicode_stem_for_reader',
+                        'temporary_stem': staged_stem, 'reason': 'Java launcher may narrow command-line arguments on Windows'})
+    elif staged_stem != cbh.stem:
         actions.append({'file': cbh.name, 'action': 'alias_short_stem_for_reader',
                         'temporary_stem': staged_stem, 'reason': 'Reader requires a three-character temporary-file prefix'})
     for source in cbh.parent.iterdir():

@@ -1,33 +1,54 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { LichessFlipIcon } from './icons/LichessFlipIcon';
+import { makeFen } from 'chessops/fen';
+import { parseComment } from 'chessops/pgn';
 import { castlingSide } from 'chessops/chess';
-import { kingCastlesTo, makeSquare, parseSquare, parseUci } from 'chessops/util';
+import { kingCastlesTo, makeSquare, makeUci, parseSquare, parseUci } from 'chessops/util';
 import type { Color } from 'chessops/types';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import type { Key } from '@lichess-org/chessground/types';
 import { endgamePgn } from '../lib/endgames/pgn.mjs';
 import { appendMove, replayPosition } from './analysis.mjs';
+import { validateEndgameFen } from './endgame-position.mjs';
 import { sameEndgameAnnotation } from './endgame-session.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
 import { EndgameBoardLayout } from './EndgameBoardLayout';
 import { emptyEndgameAnnotation, EndgameDiscardDialog, PromotionPicker, type EndgameLeaveGuard, type PromotionRole } from './EndgameControls';
 import { EnginePanel, EvaluationBar, readReviewPreferences } from './EnginePanel';
 import { ReviewMoves } from './ReviewMoves';
-import { reviewPgn } from './pgn.mjs';
+import { commentText, extendReviewPosition, ordinalPathPart, reviewPgn } from './pgn.mjs';
 import { useEngineAnalysis } from './useEngineAnalysis';
-import type { EndgameAnnotation, EndgameAttempt } from './endgame-types';
+import type { EndgameAnnotation, EndgameAttempt, EndgameDraft, EndgameShape } from './endgame-types';
 
 const preferencesKey = 'endgame-analysis-v1';
 type AnnotationWrite = { ply: number; revision: number; annotation: EndgameAnnotation };
+type TrialLine = { pgn: string; from: string };
+export type EndgameReviewPosition = { path: string; variation?: TrialLine; orientation: Color };
 
-export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
-  initial: EndgameAttempt; active: boolean;
+function studyScore(pgn: string) {
+  const positions = new Map<string, { fen: string; uci?: string; san?: string; ply?: number; shapes: EndgameShape[] }>();
+  const score = reviewPgn(pgn, true, { allowNullMoves: true, onPosition: ({ path, position, move, san, ply, comments }) => {
+    const shapes = (comments ?? []).flatMap(comment => parseComment(commentText(comment, true)).shapes).map(({ color, from, to }) => ({
+      brush: color, orig: makeSquare(from), ...(from === to ? {} : { dest: makeSquare(to) }),
+    }));
+    positions.set(path, { fen: makeFen(position.toSetup()), uci: move && makeUci(move), san, ply, shapes });
+  } });
+  const mainlineChild = ordinalPathPart(0);
+  let lastPath = '';
+  while (positions.has(lastPath + mainlineChild)) lastPath += mainlineChild;
+  return { score, positions, lastPath };
+}
+
+export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onPractice, onGuard }: {
+  initial: EndgameAttempt; reviewPosition?: EndgameReviewPosition; active: boolean;
   onResume: (saved: EndgameAttempt) => void; onGuard: (guard: EndgameLeaveGuard | null) => void;
+  onPractice: (draft: EndgameDraft, saved: EndgameAttempt, reviewPosition: EndgameReviewPosition) => void;
 }) {
   const [saved, setSaved] = useState(initial);
-  const [ply, setPly] = useState(0);
-  const [variation, setVariation] = useState<string[]>();
-  const [orientation, setOrientation] = useState<Color>(initial.humanColor);
+  const [path, setPath] = useState(reviewPosition?.path ?? '');
+  const [variation, setVariation] = useState(reviewPosition?.variation);
+  const [orientation, setOrientation] = useState<Color>(reviewPosition?.orientation ?? initial.humanColor);
   const [promotion, setPromotion] = useState<{ from: Key; to: Key }>();
   const [note, setNote] = useState<string>();
   const [leavePosition, setLeavePosition] = useState<(() => void) | null>(null);
@@ -37,20 +58,41 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   const [pending, setPending] = useState<AnnotationWrite>();
   const busy = useRef(false);
   const promotionRef = useRef<HTMLButtonElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
   const [prefs] = useState(() => readReviewPreferences(preferencesKey));
   const [display, setDisplay] = useState(prefs.display);
   const [options, setOptions] = useState({ stockfish: false, maia: false, lines: prefs.lines, maiaLines: prefs.maiaLines, rating: prefs.rating, revision: 0 });
 
-  const mainline = useMemo(() => saved.moves.map(move => move.uci), [saved.moves]);
-  const score = useMemo(() => reviewPgn(endgamePgn(saved, { scoreOnly: true })), [saved]);
-  const paths = useMemo(() => ['', ...score.tokens.filter(token => token.type === 'move').map(token => token.path ?? '')], [score]);
-  const current = useMemo(() =>
-    replayPosition(saved.initialFen, variation ?? mainline.slice(0, ply)), [saved.initialFen, variation, mainline, ply]);
-  const fen = current.moves.length ? current.fen : saved.initialFen;
+  const imported = !!saved.studyPgn;
+  const basePgn = useMemo(() => endgamePgn(saved, { includeOpponent: false }), [saved]);
+  const pgn = variation?.pgn ?? basePgn;
+  const { score, positions, lastPath } = useMemo(() => studyScore(pgn), [pgn]);
+  const current = useMemo(() => {
+    const moves: string[] = [];
+    let ancestor = path;
+    while (ancestor) {
+      const node = positions.get(ancestor)!;
+      // A pass changes the position for study. Engine history starts from the resulting board.
+      if (!node.uci) return replayPosition(node.fen, moves.reverse());
+      moves.push(node.uci);
+      ancestor = ancestor.slice(0, -2);
+    }
+    return replayPosition(saved.initialFen, moves.reverse());
+  }, [positions, path, saved.initialFen]);
+  const data = positions.get(path);
+  const fen = path ? data!.fen : saved.initialFen;
+  const ply = path.length / 2;
+  const childPath = path + ordinalPathPart(0);
+  const nextPath = positions.has(childPath) ? childPath : undefined;
+  const result = score.headers.find(([tag]) => tag === 'Result')?.[1];
+  const root = useMemo(() => validateEndgameFen(saved.initialFen), [saved.initialFen]);
+  const selected = useMemo(() => validateEndgameFen(fen), [fen]);
   const annotation = saved.annotations[ply] ?? emptyEndgameAnnotation;
   const dirty = note !== undefined && note !== annotation.note;
-  const editable = active && !saving && !pending && !variation;
+  const showEditor = !imported && !variation;
+  const editable = active && !saving && !pending && showEditor;
   const engines = useEngineAnalysis(current, options, !active);
+  const sourceShapes = imported ? data?.shapes : undefined;
   const arrows: DrawShape[] = [];
   function addArrow(uci: string | undefined, brush: string) {
     const move = uci && parseUci(uci);
@@ -71,10 +113,11 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
     onGuard({ status: () => busy.current ? 'busy' : dirty || pending ? 'unsaved' : 'ready' });
     return () => onGuard(null);
   }, [onGuard, dirty, pending]);
-  function navigate(to: number) {
+  function navigate(to: string, resetVariation = false) {
+    if (!resetVariation && (to === path || !positions.has(to))) return;
     beforePositionChange(() => {
-      setPly(Math.max(0, Math.min(mainline.length, to)));
-      setVariation(undefined);
+      setPath(to);
+      if (resetVariation) setVariation(undefined);
       setPromotion(undefined);
       setNote(undefined);
       setError('');
@@ -82,14 +125,18 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   }
   useEffect(() => { if (promotion) promotionRef.current?.focus(); }, [promotion]);
   useEffect(() => {
+    transcript.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+  }, [path]);
+  useEffect(() => {
     if (!active) return;
     function key(event: KeyboardEvent) {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey ||
           (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], dialog, [role=slider]'))) return;
-      const steps: Record<string, number> = { ArrowLeft: ply - 1, ArrowRight: ply + 1, Home: 0, End: mainline.length };
-      if (!Object.hasOwn(steps, event.key)) return;
+      if (event.key.toLowerCase() === 'f') { event.preventDefault(); flip(); return; }
+      const steps: Record<string, string | undefined> = { ArrowLeft: path.slice(0, -2), ArrowRight: nextPath, Home: '', End: lastPath };
+      if (!Object.hasOwn(steps, event.key) || steps[event.key] === undefined) return;
       event.preventDefault();
-      navigate(steps[event.key]);
+      navigate(steps[event.key]!);
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -97,11 +144,18 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
   function explore(moves: string[]) {
     beforePositionChange(() => {
       try {
-        replayPosition(saved.initialFen, moves);
+        const next = extendReviewPosition(pgn, path, moves.slice(current.moves.length));
+        if (imported && positions.has(next.path)) {
+          setPath(next.path);
+          setError('');
+          return;
+        }
+        reviewPgn(next.pgn, true, { allowNullMoves: true });
         setNote(undefined);
-        setVariation(moves);
+        setVariation({ pgn: next.pgn, from: variation?.from ?? path });
+        setPath(next.path);
         setError('');
-      } catch { setError('That line contains an illegal move.'); }
+      } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     });
   }
   function move(from: Key, to: Key, role?: PromotionRole) {
@@ -129,7 +183,7 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
       setSaved(latest);
       setPending(undefined);
       setNote(undefined);
-      if (reload) setPly(Math.min(ply, latest.moves.length));
+      if (reload) setPath(path.slice(0, latest.moves.length * 2));
     } catch (cause) {
       setPending(write);
       setError(String(cause));
@@ -147,36 +201,52 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
     } catch (cause) { setError(String(cause)); }
   }
   const flip = () => setOrientation(value => value === 'white' ? 'black' : 'white');
+  function practice(position: typeof root) {
+    if (position.kind !== 'valid' || position.outcome.result !== '*') return;
+    beforePositionChange(() => onPractice({
+      title: saved.title, initialFen: position.fen, humanColor: imported ? position.current.turn : saved.humanColor,
+      engine: saved.engine, rating: saved.rating,
+    }, saved, { path, variation, orientation }));
+  }
 
   return <EndgameBoardLayout label="Endgame analysis"
     board={<EndgameBoard fen={fen} current={current} active={active}
-      orientation={orientation} shapes={variation ? undefined : annotation.shapes} autoShapes={arrows}
+      orientation={orientation} shapes={sourceShapes ?? (variation ? undefined : annotation.shapes)} autoShapes={arrows}
       onMove={!saving && !pending && !promotion ? move : undefined}
       onShapes={editable && !promotion ? shapes => annotate({ shapes }) : undefined} />}
     evaluation={display.bar && options.stockfish &&
       <EvaluationBar state={engines.stockfish} enabled={active} flipped={orientation === 'black'} />}
     footer={<div className="endgame-fields">
-      <div className="endgame-actions" aria-label="Move navigation">
-        <button type="button" className="secondary-button" disabled={ply === 0 && !variation} onClick={() => navigate(0)}>First</button>
-        <button type="button" className="secondary-button" disabled={ply === 0 && !variation} onClick={() => navigate(ply - 1)}>Previous</button>
-        <button type="button" className="secondary-button" disabled={ply === mainline.length && !variation} onClick={() => navigate(ply + 1)}>Next</button>
-        <button type="button" className="secondary-button" disabled={ply === mainline.length && !variation} onClick={() => navigate(mainline.length)}>Last</button>
+      <div className="review-controls" role="group" aria-label="Move navigation">
+        <button type="button" aria-label="First" title="First position (Home)" disabled={!path} onClick={() => navigate('')}><ChevronsLeft size={21} aria-hidden="true" /></button>
+        <button type="button" aria-label="Previous" title="Previous move (Left arrow)" disabled={!path} onClick={() => navigate(path.slice(0, -2))}><ChevronLeft size={24} aria-hidden="true" /></button>
+        <span aria-live="polite">{data?.ply ? `${Math.ceil(data.ply / 2)}${data.ply % 2 ? '.' : '…'} ${data.san}` : 'Starting position'}</span>
+        <button type="button" aria-label="Next" title="Next move (Right arrow)" disabled={nextPath === undefined} onClick={() => nextPath !== undefined && navigate(nextPath)}><ChevronRight size={24} aria-hidden="true" /></button>
+        <button type="button" aria-label="Last" title="Last mainline position (End)" disabled={path === lastPath} onClick={() => navigate(lastPath)}><ChevronsRight size={21} aria-hidden="true" /></button>
+      </div>
+      <div className="endgame-actions">
         <button type="button" className="secondary-button" onClick={flip}><LichessFlipIcon />Flip board</button>
+        {variation && <button type="button" className="secondary-button" onClick={() => navigate(variation.from, true)}>{imported ? 'Return to study line' : 'Return to played line'}</button>}
       </div>
       {promotion && <PromotionPicker first={promotionRef} onChoose={role => move(promotion.from, promotion.to, role)} onCancel={() => setPromotion(undefined)} />}
-      <p className="endgame-review-status" role="status">{variation ? 'Unsaved variation · ' + current.sans.slice(ply).join(' ') : 'Recorded ply ' + ply + ' of ' + mainline.length}</p>
-      {variation && <button type="button" className="secondary-button" onClick={() => navigate(ply)}>Return to played line</button>}
-      <p className="endgame-help">{drawingHelp}</p>
+      <p className="endgame-help">← / → moves · Home / End first / last · F flips{showEditor && <><br />{drawingHelp}</>}</p>
     </div>}>
     <div className="results-panel endgame-review-details endgame-fields">
-      <p className="endgame-review-status">{saved.state === 'unfinished' ? 'In progress' : saved.state === 'abandoned' ? 'Practice ended' : saved.result}{saved.reason ? ' · ' + saved.reason : ''}</p>
-      <div className="endgame-transcript">
-        <ReviewMoves tokens={score.tokens} path={variation ? '' : paths[ply]} ready={!saving && !pending} onSelect={path => navigate(paths.indexOf(path))} />
-        {!mainline.length && <p>No recorded moves.</p>}
+      <div className="endgame-actions">
+        <button type="button" className="primary-button" disabled={root.kind !== 'valid' || root.outcome.result !== '*' || saving || !!pending} onClick={() => practice(root)}>Practice from start</button>
+        {path && <button type="button" className="primary-button" disabled={selected.kind !== 'valid' || selected.outcome.result !== '*' || saving || !!pending} onClick={() => practice(selected)}>Practice from here</button>}
+        {!imported && !variation && ply === saved.moves.length && saved.state === 'unfinished' &&
+          <button type="button" className="secondary-button" disabled={saving || !!pending} onClick={() => beforePositionChange(() => onResume(saved))}>Resume</button>}
+      </div>
+      <p className="endgame-review-status">{imported ? (result && result !== '*' ? result : 'Study score') :
+        (saved.state === 'unfinished' ? 'In progress' : saved.state === 'abandoned' ? 'Practice ended' : saved.result) + (saved.reason ? ' · ' + saved.reason : '')}</p>
+      <div className="endgame-transcript review-transcript" ref={transcript}>
+        <ReviewMoves tokens={score.tokens} path={path} ready={active && !saving && !pending} onSelect={navigate} showGlyphDescriptions={display.glyphDescriptions} />
+        {!score.tokens.length && <p>No recorded moves.</p>}
       </div>
       {active && <EnginePanel options={options} setOptions={setOptions} display={display} setDisplay={setDisplay} states={engines}
         position={current} onPreview={explore} onFlip={flip} canFlip preferencesKey={preferencesKey} endgame />}
-      {!variation && <div className="endgame-fields">
+      {showEditor && <div className="endgame-fields">
         <label className="field"><span>Position note</span><textarea rows={2} maxLength={4000} value={note ?? annotation.note} disabled={!editable}
           onChange={event => setNote(event.target.value)} /></label>
         <div className="endgame-actions">
@@ -197,8 +267,6 @@ export function EndgameAnalysis({ initial, active, onResume, onGuard }: {
         <button type="button" className="secondary-button" onClick={() => void fileAction(() => navigator.clipboard.writeText(fen), 'FEN copied.')}>Copy FEN</button>
         <button type="button" className="secondary-button" onClick={() => void fileAction(() => window.endgames.copyPgn({ id: saved.id }), 'PGN copied.')}>Copy PGN</button>
         <button type="button" className="secondary-button" onClick={() => void fileAction(() => window.endgames.exportPgn({ id: saved.id }), 'PGN exported.')}>Export PGN</button>
-        {!variation && ply === mainline.length && saved.state === 'unfinished' &&
-          <button type="button" className="primary-button" disabled={saving || !!pending} onClick={() => beforePositionChange(() => onResume(saved))}>Resume</button>}
       </div>
       {message && <p className="notice endgame-feedback" role="status">{message}</p>}
       {active && leavePosition && <EndgameDiscardDialog onCancel={() => setLeavePosition(null)}

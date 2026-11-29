@@ -15,24 +15,26 @@ def unpack(executable, archive, destination, charset):
         header = stream.read(8)
         if len(header) < 8:
             raise ValueError("Truncated CBV header")
-        count = struct.unpack_from("<H", header, 2)[0]
-        data = header + stream.read(count * 149)
-    if len(data) < 8:
-        raise ValueError("Truncated CBV header")
-    magic, count, record_size = struct.unpack_from("<HHB", data)
-    if magic != 8 or record_size != 149:
-        raise ValueError("Expected a legacy CBV archive with 149-byte directory records")
-    if len(data) < 8 + count * record_size:
+        magic, count, record_size = struct.unpack_from("<HHB", header)
+        if magic != 8 or record_size not in (149, 173):
+            raise ValueError("Expected a CBV archive with 149- or 173-byte directory records")
+        directory = stream.read(count * record_size)
+    if len(directory) != count * record_size:
         raise ValueError("Truncated CBV directory")
 
     members = []
     names = set()
+    cursor = 8 + count * record_size
     for index in range(count):
-        record = data[8 + index * record_size:8 + (index + 1) * record_size]
+        record = directory[index * record_size:(index + 1) * record_size]
         name = record[:128].split(b"\0", 1)[0]
         offset, packed, size = struct.unpack_from("<III", record, 128)
-        if offset < 8 + count * record_size or offset + packed > archive_size:
+        # uncbv consumes contiguous blocks using the 32-bit size fields.
+        if record_size == 173 and struct.unpack_from("<QQQ", record, 149) != (offset, packed, size):
+            raise ValueError("Unsupported 64-bit CBV member bounds")
+        if len(name) == 128 or offset != cursor or packed > 0x7fffffff or size > 0x7fffffff or offset + packed > archive_size:
             raise ValueError("Invalid CBV member bounds")
+        cursor += packed
         original = PureWindowsPath(name.decode("windows-1252"))
         decoded = PureWindowsPath(name.decode(charset))
         if (not decoded.parts or decoded.drive or decoded.root
@@ -71,6 +73,7 @@ def unpack(executable, archive, destination, charset):
 
 if __name__ == "__main__":
     try:
+        sys.stdout.reconfigure(encoding="utf-8")
         print(unpack(*sys.argv[1:]))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"CBV extraction failed: {error}")

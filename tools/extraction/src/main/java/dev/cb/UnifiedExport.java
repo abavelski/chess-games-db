@@ -42,7 +42,9 @@ public final class UnifiedExport {
   if (count < 0 || annotations < 0 || year < 0 || year > 9999) throw new IllegalArgumentException("Invalid extraction limits");
   var language = AnnotationLanguages.parse(languages);
   var encoding = Charset.forName(charset); CBUtil.cbDefaultSingleByteCharset = encoding;
+  var textCodec = new BookText(encoding);
   var exporter = new PgnExporter(PgnFormatOptions.DEFAULT, ArchivePgnAnnotations::toPgn);
+  boolean includePositions = Boolean.getBoolean("dev.cb.includePositions");
   int scanned=0, exported=0, skipped=0; boolean subset=false;
   try (var db=Database.open(path.toFile(), DatabaseMode.READ_ONLY); var tx=new DatabaseReadTransaction(db); var compressor=new ZstdCompressCtx()) {
    compressor.setLevel(3).setChecksum(true).setContentSize(true);
@@ -57,11 +59,12 @@ public final class UnifiedExport {
      var moves=db.moveRepository().moveSerializer().deserializeMoves(ByteBuffer.wrap(bytes),true,game.id());
      var model=new GameModel(game.getGameHeaderModel(),moves);
      db.annotationRepository().getAnnotations(model.moves(),game.getAnnotationOffset());
-     BookText.decodeGameText(db,game,model,encoding);
-     if (moves.countPly(false)==0) { skip(out,game.id(),"empty-standalone-position"); skipped++; continue; }
+     textCodec.decodeGameText(db,game,model);
+     boolean standalone = moves.countPly(false)==0;
+     if (standalone && !includePositions) { skip(out,game.id(),"empty-standalone-position"); skipped++; continue; }
      if (moves.countAnnotations()<annotations) { skip(out,game.id(),"minimum-annotations"); skipped++; continue; }
      if (!language.filter(model)) { skip(out,game.id(),"comment-language"); skipped++; continue; }
-     BookRecord.markRecord(model,"game",game.id(),game.trainingMagnitude(),game.trainingMagnitude()>0 || game.header().flags().contains(GameHeaderFlags.TRAINING),game.deleted());
+     BookRecord.markRecord(model,standalone?"position":"game",game.id(),game.trainingMagnitude(),game.trainingMagnitude()>0 || game.header().flags().contains(GameHeaderFlags.TRAINING),game.deleted());
      var pgn=new StringWriter(); exporter.exportGame(model,pgn);
      byte[] plain=pgn.toString().getBytes(StandardCharsets.UTF_8);
      var buffer=new StringWriter();

@@ -93,13 +93,23 @@ export function assignOrdinalPaths(game, Path) {
   return game;
 }
 
-export function reviewPgn(pgn, ordinalPaths = false) {
+export function playPgnPass(position) {
+  if (position.isCheck()) return false;
+  if (position.turn === 'black') position.fullmoves++;
+  position.turn = position.turn === 'white' ? 'black' : 'white';
+  position.epSquare = undefined;
+  position.halfmoves++;
+  return true;
+}
+
+export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMoves = false } = {}) {
   const game = parse(pgn);
   const tokens = [];
   let position = null;
   let positionError = null;
   try { position = startingPosition(game.headers).unwrap(); }
   catch { positionError = 'The starting position is invalid. You can still read the complete score and commentary.'; }
+  if (position) onPosition?.({ path: '', position, comments: game.comments });
   const comments = (list, depth) => {
     for (const comment of list || []) {
       const text = commentText(comment);
@@ -115,12 +125,15 @@ export function reviewPgn(pgn, ordinalPaths = false) {
     const { node, depth, path, ply } = task;
     const nextPosition = task.position?.clone();
     const move = nextPosition && parseSan(nextPosition, node.data.san);
+    const pass = !move && allowNullMoves && ordinalPaths && node.data.san === '--' && nextPosition && playPgnPass(nextPosition);
     let nextPath = null;
     let san = node.data.san;
     if (move) {
       nextPath = path + (ordinalPaths ? ordinalPathPart(task.ordinal) : scalachessCharPair(move));
       san = makeSanAndPlay(nextPosition, move);
-    }
+    } else if (pass) nextPath = path + ordinalPathPart(task.ordinal);
+    if (nextPath !== null) onPosition?.({ path: nextPath, position: nextPosition, move, san, ply: ply + 1,
+      comments: [...(node.data.startingComments || []), ...(node.data.comments || [])] });
     const critical = [];
     const medals = [];
     const extractCritical = comment => restoreComment(comment).replace(
@@ -153,7 +166,7 @@ export function reviewPgn(pgn, ordinalPaths = false) {
       annotated: /\[%(?:cal|csl)\s/.test([...(node.data.startingComments || []), ...(node.data.comments || [])].join(' ')) });
     comments(after, depth);
     if (node.children.length) tasks.push({ type: 'line', node: node.children[0], alternatives: node.children.slice(1),
-      ordinal: 0, position: move ? nextPosition : null, path: nextPath, ply: ply + 1, depth });
+      ordinal: 0, position: nextPath === null ? null : nextPosition, path: nextPath, ply: ply + 1, depth });
     for (let i = task.alternatives.length - 1; i >= 0; i--) {
       tasks.push({ type: 'variation-end', depth: depth + 1 });
       tasks.push({ type: 'line', node: task.alternatives[i], alternatives: [], ordinal: i + 1, position: task.position, path, ply, depth: depth + 1 });
@@ -161,6 +174,37 @@ export function reviewPgn(pgn, ordinalPaths = false) {
     }
   }
   return { tokens, headers: [...game.headers], displayPgn: displayPgn(game), positionError };
+}
+
+export function extendReviewPosition(pgn, selectedPath, continuation) {
+  const game = parse(pgn), position = startingPosition(game.headers).unwrap();
+  let node = game.moves, path = selectedPath;
+  for (let index = 0; index < selectedPath.length; index += 2) {
+    const ordinal = (selectedPath.charCodeAt(index) - 256) * 256 + selectedPath.charCodeAt(index + 1) - 256;
+    node = node.children[ordinal];
+    if (!node) throw Error('The selected position is missing.');
+    if (node.data.san === '--' && playPgnPass(position)) continue;
+    const move = parseSan(position, node.data.san);
+    if (!move) throw Error('The selected line contains an illegal move.');
+    position.play(move);
+  }
+  for (const uci of continuation) {
+    const move = parseUci(uci);
+    if (!move || !position.isLegal(move)) throw Error('Illegal analysis move.');
+    const canonical = makeUci(normalizeMove(position, move));
+    let ordinal = node.children.findIndex(child => {
+      const candidate = parseSan(position, child.data.san);
+      return candidate && makeUci(normalizeMove(position, candidate)) === canonical;
+    });
+    const san = makeSanAndPlay(position, move);
+    if (ordinal < 0) {
+      ordinal = node.children.length;
+      node.children.push(new ChildNode({ san }));
+    }
+    node = node.children[ordinal];
+    path += ordinalPathPart(ordinal);
+  }
+  return { pgn: makePgn(game), path };
 }
 
 // Extend a selected branch without resolving identical sibling moves by UCI.
