@@ -67,6 +67,13 @@ async function smoke() {
       const filterRect = egInput('Filter by tag').getBoundingClientRect();
       const buttonRect = bookFilter.getBoundingClientRect();
       if (filterRect.height !== buttonRect.height || filterRect.top !== buttonRect.top) throw Error('Filter controls are misaligned');
+      const pieceMenu = eg().querySelector('.endgame-piece-filter');
+      pieceMenu.querySelector('summary').click();
+      const pieceChecks = [...pieceMenu.querySelectorAll('input')];
+      if (pieceChecks.some(input => input.getBoundingClientRect().left !== pieceChecks[0].getBoundingClientRect().left)) {
+        throw Error('Pieces checkboxes are misaligned');
+      }
+      pieceMenu.querySelector('summary').click();
       egButton('My studies').click();
       egButton('New position').click();
       await waitEndgames(() => egButton('White King'));
@@ -478,16 +485,20 @@ async function smoke() {
       await waitEndgames(() => egButton('Practice from here') && fen() === branchFen);
       egButton('Back to attempts').click();
       await waitEndgames(() => egButton('Book studies'));
-      const studyCard = () => [...eg().querySelectorAll('.endgame-attempts li')].find(row => row.querySelector('.eco-tag')?.textContent === 'Study');
+      const studyCard = () => [...eg().querySelectorAll('.endgame-attempts li')].find(row =>
+        row.querySelector('.endgame-title')?.textContent === imported.title && !row.querySelector('button.endgame-danger'));
       egButton('Book studies').click();
       await waitEndgames(() => studyCard() && eg().querySelectorAll('.endgame-attempts li').length === 1);
-      if (studyCard().querySelector('button.endgame-danger')) throw Error('Imported study must have no Delete button');
+      if ([...studyCard().querySelectorAll('.eco-tag')].some(tag => tag.textContent === 'Study')) throw Error('Redundant Study badge is visible');
       if (!studyCard().querySelector('.endgame-piece-tag')?.textContent.includes('Rooks')) throw Error('Missing starting-position piece tag');
       const pieceFilter = eg().querySelector('.endgame-piece-filter');
-      pieceFilter.querySelector('summary').click();
+      const pieceButton = pieceFilter.querySelector('summary');
+      const pieceButtonWidth = pieceButton.getBoundingClientRect().width;
+      pieceButton.click();
       const pieceCheckbox = label => [...pieceFilter.querySelectorAll('label')].find(item => item.textContent === label).querySelector('input');
       pieceCheckbox('Rooks').click();
       await waitEndgames(studyCard);
+      if (pieceButton.getBoundingClientRect().width !== pieceButtonWidth) throw Error('Pieces button resized after selection');
       pieceCheckbox('Pawns').click();
       await waitEndgames(() => !studyCard() && eg().textContent.includes('No attempts match these filters.'));
       pieceCheckbox('Pawns').click();

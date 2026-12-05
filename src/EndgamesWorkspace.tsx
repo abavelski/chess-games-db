@@ -229,7 +229,7 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
                 setPieces(event.target.checked ? [...pieces, symbol] : pieces.filter(piece => piece !== symbol));
               }} />{label}
             </label>)}
-            <label><input type="checkbox" checked={exactPieces} disabled={busy} onChange={event => {
+            <label className="endgame-exact-pieces"><input type="checkbox" checked={exactPieces} disabled={busy} onChange={event => {
               resetResults();
               setExactPieces(event.target.checked);
             }} />Exact combination</label>
@@ -252,14 +252,14 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
             <FavouriteButton label={row.title} favourite={isFavourite(row)} disabled={busy || savingFavourite} onClick={() => void toggleFavourite(row)} />
           </div>
           <p><time dateTime={row.lastPlayedAt}>{new Date(row.lastPlayedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
-          <p className="endgame-tags">
-            <span className="eco-tag">{row.isStudy ? 'Study' : row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span>
+          {(!row.isStudy || row.tags.length > 0 || row.pieceTags.length > 0) && <p className="endgame-tags">
+            {!row.isStudy && <span className="eco-tag">{row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span>}
             {row.tags.map(label => <span className="eco-tag" key={label}>{label}</span>)}
             {row.pieceTags.map(label => <span className="eco-tag endgame-piece-tag" key={'piece:' + label}>{label}</span>)}
             {!row.isStudy && <span>{opponentName({
               engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
             })}</span>}
-          </p>
+          </p>}
         </div>
         <div className="endgame-actions">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
