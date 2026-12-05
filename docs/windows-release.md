@@ -32,14 +32,17 @@ Hardware selection follows [PyTorch's 2.11 support matrix](https://dev-discuss.p
 
 ### Games, Openings and Endgames release
 
-The release shows **Games** (including Game Review), **Openings**, and **Endgames**. Run the following in PowerShell on the development PC. If PowerShell blocks local scripts, open a release shell with `powershell.exe -NoProfile -ExecutionPolicy Bypass` first.
+The release shows **Games** (including Game Review), **Openings**, and **Endgames**. The example offers Stockfish and Maia analysis and hides Leela. Run the following in PowerShell on the development PC. If PowerShell blocks local scripts, open a release shell with `powershell.exe -NoProfile -ExecutionPolicy Bypass` first.
 
 ```powershell
 $env:VITE_HIDE_MENU = 'studies,maia'
+$env:VITE_HIDE_ENGINES = 'lc0'
 try {
     & .\scripts\publish-windows-update.ps1 `
         -EndgamesPath (Join-Path $env:APPDATA 'chess-books-explorer/endgames.sqlite3')
-} finally { Remove-Item Env:VITE_HIDE_MENU }
+} finally {
+    Remove-Item Env:VITE_HIDE_MENU, Env:VITE_HIDE_ENGINES
+}
 ```
 
 On the receiving PC, close the app and any tools using Endgames. Copy `Z:\ChessExplorer\updates\Update.bat` beside `Start.bat`, then double-click the local copy. The script installs the app and asks whether to replace `%APPDATA%\chess-books-explorer\endgames.sqlite3`. Type **Y** or **Yes** to install the published collection, including its studies, attempts and favourites. Press Enter to skip the database. The update creates no backups. If an app replacement is interrupted, rerun `Update.bat` from the same folder to reinstall it from the share.

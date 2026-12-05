@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { analysisKey, type AnalysisPosition } from './analysis.mjs';
 import type { AnalysisOptions, EngineName, EngineState, EngineLine } from './engine-types';
+import { showReviewEngine } from './review-engine-visibility';
 
 const empty = (status = 'off'): EngineState => ({ status, lines: [], candidates: [] });
 const cache = new Map<string, EngineState>();
 let sequence = 0;
 export function clearAnalysisCache() { cache.clear(); }
-function useOneEngine(position: AnalysisPosition | null, engine: EngineName, enabled: boolean, lines: number, rating: number, revision: number, paused: boolean, budgetMs?: number) {
+function useOneEngine(position: AnalysisPosition | null, engine: EngineName, requested: boolean, lines: number, rating: number, revision: number, paused: boolean, budgetMs?: number) {
+  const enabled = requested && showReviewEngine(engine);
   const key = position ? analysisKey(position, engine, { revision, lines, rating, budgetMs }) : '';
   const renderKey = JSON.stringify([key, enabled, paused]);
   const idle = paused ? 'paused' : enabled && position ? 'loading' : 'off';

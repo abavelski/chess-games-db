@@ -342,9 +342,9 @@ button.review-move:hover:not(:disabled) { background: #eef0e5; }
 .analysis-options .analysis-toggles { margin-top: 7px; }
 .review-analysis select { max-width: 110px; padding: 3px 5px; border: 1px solid #d4dbcd; background: white; color: #324e39; }
 .analysis-legend { font: 10px/1.5 system-ui,sans-serif; color: #7b8373; margin: 6px 0 0; }
-.analysis-legend span:first-child { color: #27854c; }
-.analysis-legend span:nth-child(2) { color: #9155c2; }
-.analysis-legend span:nth-child(3), .leela-analysis .engine-line > strong { color: #2775ae; }
+.analysis-legend [data-engine=stockfish] { color: #27854c; }
+.analysis-legend [data-engine=maia] { color: #9155c2; }
+.analysis-legend [data-engine=lc0], .leela-analysis .engine-line > strong { color: #2775ae; }
 .engine-status { color: #687461; font-size: 11px; margin: 7px 0 4px; }
 .engine-error { color: #a13434; font-size: 12px; overflow-wrap: anywhere; }
 .engine-line { display: flex; gap: 7px; padding: 3px 0; align-items: baseline; }

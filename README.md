@@ -69,6 +69,8 @@ Remove-Item Env:VITE_HIDE_MENU
 VITE_HIDE_MENU=studies,maia npm run build
 ```
 
+Set `VITE_HIDE_ENGINES` to a comma-separated list of `stockfish`, `maia`, and `lc0` to hide those engines from the review toolbar and settings in a build. For example, set `VITE_HIDE_ENGINES=lc0` for a release without Leela analysis. This flag applies to Games, Openings, My Studies, and Endgames analysis. Development and default builds offer all three engines. Engine-backed practice and the Maia Kindle workspace use their own controls.
+
 The app opens the previously selected database if present, and during development also looks for `data/annotated-games.sqlite3`. Otherwise, click **Open database** to select an existing SQLite file. **The database is not included in Git or any installer.** The app never writes to the archive and does not create an empty replacement if a file is missing.
 
 ## Browse and study

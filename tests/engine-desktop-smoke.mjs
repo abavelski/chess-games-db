@@ -15,6 +15,10 @@ const hash = () => createHash('sha256').update(readFileSync(path)).digest('hex')
 const original = hash();
 writeFileSync(join(temporary, 'archive.json'), JSON.stringify({ path }));
 configureFakeEngines(temporary, { lc0: true });
+const engineLabels = { stockfish: 'Stockfish', maia: 'Maia', lc0: 'Leela' };
+const hiddenEngines = new Set((process.env.VITE_HIDE_ENGINES ?? '').split(',').map(name => name.trim().toLowerCase()));
+const visibleLabels = Object.entries(engineLabels).filter(([engine]) => !hiddenEngines.has(engine)).map(([, label]) => label);
+const restrictedBuild = visibleLabels.length < Object.keys(engineLabels).length;
 const errors = [];
 app.on('browser-window-created', (_event, window) => {
   window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
@@ -46,6 +50,29 @@ async function smoke() {
       };
 
       await wait(() => document.querySelector('.result-item'));
+      if (${restrictedBuild}) {
+        localStorage.setItem('review-analysis-v1', JSON.stringify({ bar: true, barEngine: 'lc0' }));
+        document.querySelector('.result-item').click();
+        await wait(() => document.querySelector('.review-shell cg-board'));
+        const visible = ${JSON.stringify(visibleLabels)};
+        const toggles = [...document.querySelectorAll('.review-analysis .analysis-toggles > button[aria-pressed]')];
+        if (toggles.map(node => node.textContent).join() !== visible.join()) throw new Error('Review engine toggles do not match the build');
+        button('Game review settings').click(); await wait(() => document.querySelector('dialog[open]'));
+        const settings = document.querySelector('dialog').textContent;
+        const scored = visible.filter(label => label !== 'Maia');
+        for (const label of ${JSON.stringify(Object.values(engineLabels))}) {
+          if (settings.includes(label) !== visible.includes(label)) throw new Error('Unexpected engine settings for ' + label);
+        }
+        if (settings.includes('Evaluation bar') !== !!scored.length) throw new Error('Incorrect evaluation settings');
+        if (!!document.querySelector('[aria-label="Preferred bar engine"]') !== (scored.length > 1)) throw new Error('Incorrect evaluation engine selector');
+        button('Done').click(); await wait(() => !document.querySelector('dialog'));
+        for (const toggle of toggles) toggle.click();
+        if (scored.length) {
+          const preferred = scored.includes('Leela') ? 'Leela' : scored[0];
+          await wait(() => document.querySelector('.evaluation-bar')?.getAttribute('aria-label').startsWith(preferred + ' evaluation'));
+        } else if (document.querySelector('.evaluation-bar')) throw new Error('Evaluation bar without a scored engine');
+        return;
+      }
       document.querySelector('.result-item').click(); await wait(() => document.querySelector('.review-shell cg-board'));
       const markers = [...document.querySelectorAll('.review-critical')];
       if (markers.map(el => el.title).join('|') !== 'Critical opening position|Critical middlegame position|Critical endgame position') throw new Error('Missing critical markers or tooltips');
@@ -127,6 +154,12 @@ async function smoke() {
       if (document.querySelector('dialog input:not([type="checkbox"])')) throw new Error('Settings must not expose technical engine configuration');
       button('Done').focus();
     })()`);
+    if (restrictedBuild) {
+      assert.equal(hash(), original);
+      assert.deepEqual(errors, []);
+      console.log('Engine visibility smoke passed for ' + (visibleLabels.join(', ') || 'no review engines') + '.');
+      return;
+    }
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
     await window.webContents.executeJavaScript(`(async () => { await window.smokeWait(() => !document.querySelector('dialog')); if (!document.querySelector('.review-shell')) throw new Error('Setup Escape closed review'); })()`);
