@@ -336,7 +336,7 @@ export function EndgameSetup({ initial, active, busy, onStart, onDirty }: {
         }}><Clipboard size={15} aria-hidden="true" />Copy FEN</button>
         <button type="button" className="primary-button" disabled={busy || checked.kind !== 'valid' || !title.trim()} onClick={() => {
           invalidateDraft();
-          if (checked.kind === 'valid') onStart({ ...opponent, title, humanColor, initialFen: checked.fen, annotation: { ...emptyEndgameAnnotation, shapes } });
+          if (checked.kind === 'valid') onStart({ ...opponent, title, humanColor, initialFen: checked.fen, tags: initial.tags, annotation: { ...emptyEndgameAnnotation, shapes } });
         }}>{checked.kind === 'valid' && checked.outcome.reason ? 'Save for analysis' : 'Start practice'}</button>
       </div>
       {scanStatus && <p className="notice endgame-feedback" role="status" aria-live="polite">{scanStatus}</p>}

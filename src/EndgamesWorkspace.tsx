@@ -22,6 +22,9 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [screen, setScreen] = useState<Screen>({ mode: 'list' });
   const [page, setPage] = useState<Awaited<ReturnType<typeof window.endgames.list>>>();
   const [offset, setOffset] = useState(0);
+  const [tag, setTag] = useState('');
+  const [tagOptions, setTagOptions] = useState<string[]>([]);
+  const [tagEdit, setTagEdit] = useState<{ row: EndgameHeader; text: string; error: string } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,16 +67,18 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     };
   }, [leaveStatus, requestLeave]);
   const heading = useRef<HTMLHeadingElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
+  const tagDialog = useRef<HTMLDialogElement>(null);
 
   const refresh = useCallback(async () => {
     const id = ++generation.current;
     try {
-      const value = await window.endgames.list({ offset, limit: pageSize });
+      const value = await window.endgames.list({ offset, limit: pageSize, tag: tag || undefined });
       if (generation.current !== id) return;
+      setTagOptions(value.tags);
       if (offset > 0 && !value.rows.length) setOffset(Math.max(0, offset - pageSize));
       else setPage(value);
     } catch (cause) { if (generation.current === id) setError(String(cause)); }
-  }, [offset]);
+  }, [offset, tag]);
 
   useEffect(() => {
     if (active && screen.mode === 'list') void refresh();
@@ -85,6 +90,12 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     if (active && confirmDelete) dialog?.showModal();
     return () => { dialog?.close(); };
   }, [active, confirmDelete]);
+  const editingTags = tagEdit !== null;
+  useEffect(() => {
+    const dialog = tagDialog.current;
+    if (active && editingTags) dialog?.showModal();
+    return () => { dialog?.close(); };
+  }, [active, editingTags]);
 
   async function action(work: () => Promise<void>) {
     if (running.current) return;
@@ -143,9 +154,22 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
           if (!(await window.endgames.backup()).canceled) setNotice('Endgames backup saved.');
         })}><DatabaseBackup size={16} aria-hidden="true" />Back up Endgames</button>
         {error && <button type="button" className="secondary-button" disabled={busy} onClick={() => void action(refresh)}>Retry list</button>}
+        <label className="field endgame-tag-filter"><span>Filter by tag</span>
+          <select value={tag} disabled={busy} onChange={event => {
+            generation.current++;
+            setError('');
+            setPage(undefined);
+            setOffset(0);
+            setTag(event.target.value);
+          }}>
+            <option value="">All tags</option>
+            {tag && !tagOptions.some(label => label.toLowerCase() === tag) && <option value={tag}>{tag}</option>}
+            {tagOptions.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
+          </select>
+        </label>
       </div>
       {!page && !error && <p className="workspace-empty" role="status">Loading attempts…</p>}
-      {page?.total === 0 && <p className="workspace-empty">No saved attempts yet.</p>}
+      {page?.total === 0 && <p className="workspace-empty">{tag ? 'No attempts match this tag.' : 'No saved attempts yet.'}</p>}
       <ul className="endgame-attempts">{page?.rows.map(row => <li className="workspace-card" key={row.id}>
         <div className="endgame-thumbnail"><EndgameBoard fen={row.initialFen} orientation={row.humanColor} active={false} thumbnail /></div>
         <div className="endgame-attempt-details"><h3><button type="button" className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button></h3>
@@ -153,11 +177,13 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
           <p><span className="eco-tag">{row.isStudy ? 'Study' : row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span> {!row.isStudy && opponentName({
             engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
           })}</p>
+          {row.tags.length > 0 && <div className="endgame-tags">{row.tags.map(label => <span className="eco-tag" key={label}>{label}</span>)}</div>}
         </div>
         <div className="endgame-actions">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
           {row.state === 'unfinished' && <button type="button" className="primary-button" disabled={busy} onClick={() => open(row.id, 'play')}>Resume</button>}
-          <button type="button" className="secondary-button" disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating })}>Play again</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating, tags: row.tags })}>Play again</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => setTagEdit({ row, text: row.tags.join('\n'), error: '' })}>Edit tags</button>
           <button type="button" className="subtle-button endgame-danger" disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>
         </div>
       </li>)}</ul>
@@ -183,6 +209,33 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
       reviewPosition={screen.position} onResume={saved => open(saved.id, 'play', screen.backTo)}
       onPractice={(draft, saved, position) => setup(draft, { saved, position })} />}
     {active && pendingLeave && <EndgameDiscardDialog onCancel={() => setPendingLeave(null)} onDiscard={discardAndLeave} />}
+    {tagEdit && <dialog className="workspace-dialog endgame-dialog" ref={tagDialog} aria-labelledby="edit-endgame-tags"
+      onCancel={event => { event.preventDefault(); if (!running.current) setTagEdit(null); }}>
+      <form className="endgame-fields" onSubmit={event => {
+        event.preventDefault();
+        const { row, text } = tagEdit;
+        void action(async () => {
+          setTagEdit({ row, text, error: '' });
+          try {
+            await window.endgames.setTags({ id: row.id, expectedRevision: row.revision, tags: text.split('\n').map(line => line.trim()).filter(Boolean) });
+            setTagEdit(null);
+            await refresh();
+          } catch (cause) { setTagEdit({ row, text, error: String(cause) }); }
+        });
+      }}>
+        <h2 id="edit-endgame-tags">Edit tags</h2>
+        <p>{tagEdit.row.title}</p>
+        <label className="field"><span>Tags (one per line)</span>
+          <textarea rows={5} autoFocus disabled={busy} value={tagEdit.text}
+            onChange={event => setTagEdit({ ...tagEdit, text: event.target.value })} />
+        </label>
+        {tagEdit.error && <p className="notice error" role="alert">{tagEdit.error}</p>}
+        <div className="workspace-dialog-actions">
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => setTagEdit(null)}>Cancel</button>
+          <button type="submit" className="primary-button" disabled={busy}>Save tags</button>
+        </div>
+      </form>
+    </dialog>}
     {confirmDelete && <dialog className="workspace-dialog endgame-dialog" ref={deleteDialog} onCancel={() => setConfirmDelete(null)} aria-labelledby="delete-endgame-title">
       <h2 id="delete-endgame-title">Delete attempt?</h2><p>{confirmDelete.title}</p>
       <div className="workspace-dialog-actions"><button type="button" className="secondary-button" autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>

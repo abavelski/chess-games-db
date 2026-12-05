@@ -89,7 +89,7 @@ test('terminal outcomes and storage failures are atomic', t => {
 test('upgrades existing attempts and saves a custom-FEN study with its original variations', async t => {
   const { dir, store } = fixture(t);
   const existing = store.create(draft);
-  store.open().exec('DROP TABLE attempt_studies; PRAGMA user_version = 1;');
+  store.open().exec('DROP TABLE attempt_tags; DROP TABLE attempt_studies; PRAGMA user_version = 1;');
   store.close();
   assert.deepEqual(store.get(existing.id), existing);
 
@@ -125,6 +125,31 @@ test('upgrades existing attempts and saves a custom-FEN study with its original 
   try { assert.deepEqual(backup.get(study.id), refreshed); } finally { backup.close(); }
   store.delete(target(refreshed));
   assert.equal(store.open().prepare('SELECT count(*) AS count FROM attempt_studies WHERE attemptId = ?').get(study.id).count, 0);
+});
+
+test('upgrades version 2 and filters saved studies and practice by editable tags before paging', t => {
+  const { store } = fixture(t);
+  const practice = store.create(draft);
+  const study = store.importStudy({ pgn: `[Event "Rook study"]\n[FEN "${draft.initialFen}"]\n\n42... Kd7 *` });
+  store.open().exec('DROP TABLE attempt_tags; PRAGMA user_version = 2;');
+  store.close();
+
+  assert.deepEqual(store.get(study.id).tags, []);
+  assert.deepEqual(store.get(practice.id).tags, ['My play']);
+  const tagged = store.setTags({ ...target(study), tags: ['  Искусство  эндшпиля ', 'ИСКУССТВО ЭНДШПИЛЯ'] });
+  assert.deepEqual(tagged.tags, ['Искусство эндшпиля']);
+  assert.equal(tagged.studyPgn, study.studyPgn);
+  const replay = store.create({ ...draft, tags: tagged.tags });
+  const firstPage = store.list({ tag: 'ИСКУССТВО ЭНДШПИЛЯ', limit: 1 });
+  const secondPage = store.list({ tag: 'Искусство эндшпиля', limit: 1, offset: 1 });
+  assert.equal(firstPage.total, 2);
+  assert.deepEqual(new Set([...firstPage.rows, ...secondPage.rows].map(row => row.id)), new Set([study.id, replay.id]));
+  assert.deepEqual(store.list({ tag: 'my play' }).rows.map(row => row.id).sort(), [practice.id, replay.id].sort());
+  assert.throws(() => store.setTags({ ...target(study), tags: [] }), /Reload/);
+  store.setTags({ ...target(tagged), tags: [] });
+  store.delete(target(replay));
+  assert.equal(store.list({ tag: 'Искусство эндшпиля' }).total, 0);
+  assert.deepEqual(store.list().tags, ['My play']);
 });
 
 test('take back removes the last player move and its reply but keeps the earlier position and markings', t => {

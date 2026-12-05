@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -8,14 +8,14 @@ import { EndgamesStore } from '../lib/endgames/storage.mjs';
 import { decodePgn } from '../lib/game-policy.mjs';
 import { extractToStage, headers as pgnHeaders } from '../lib/import/extraction.mjs';
 
-const help = `Import an annotated ChessBase book into Endgames.
-Usage: npm run import:endgames -- --input BOOK.cbv --target endgames.sqlite3
+const help = `Import annotated studies into Endgames.
+Usage: npm run import:endgames -- --input SOURCE --target endgames.sqlite3
 
---input     A .cbv or .cbh file. Prepare the existing ChessBase tools with setup.py first.
+--input     A PGN file, a folder of one-position PGNs, or a .cbv or .cbh book.
 --target    The Endgames SQLite file used by the desktop app.
---title     Book name shown in each study title. Defaults to the source filename.
---charset   ChessBase text encoding (default windows-1251).
---refresh   Replace the PGNs in place for the same complete book and title.
+--title     Book name used in study titles and as a tag. Defaults to the input name.
+--charset   Text encoding (UTF-8 for PGN, windows-1251 for ChessBase by default).
+--refresh   Replace the PGNs in place for the same complete ChessBase book and title.
 `;
 
 const bookLabel = book => book.replace(/[\x00-\x20]+/g, ' ').trim().slice(0, 72).trimEnd();
@@ -27,18 +27,10 @@ function studyTitle(book, key, headers) {
 
 const scoreKey = pgn => createHash('sha256').update(pgn.replace(/^\uFEFF/, '').trim()).digest('hex');
 
-async function run(values, signal) {
-  if (!values.target || !values.input) throw Error('Supply both --input and --target.');
-  const input = resolve(values.input);
-  const format = extname(input).toLowerCase();
-  if (!['.cbv', '.cbh'].includes(format)) throw Error('The input must be a .cbv or .cbh file.');
-  const book = values.title ?? basename(input, extname(input));
-  if (!bookLabel(book)) throw Error('Enter a book title.');
-  const target = resolve(values.target);
+async function chessBaseRecords(input, format, values, signal) {
   const scratch = await mkdtemp(join(tmpdir(), 'endgame-import-'));
   const stagePath = join(scratch, 'records.sqlite3');
   let stage;
-  const store = new EndgamesStore(target);
   try {
     const extraction = await extractToStage({ path: input, format }, { includePositions: true, charset: values.charset }, stagePath, signal);
     const { summary, recovery } = extraction;
@@ -49,17 +41,60 @@ async function run(values, signal) {
     if (excluded.some(row => row.reason !== 'guiding-text')) throw Error('The export skipped positions or games: ' + JSON.stringify(excluded));
     const records = stage.prepare('SELECT * FROM records ORDER BY sequence').all().map(row => {
       const { headers } = JSON.parse(row.metadata);
-      const pgn = decodePgn(row);
-      return { key: row.key, title: studyTitle(book, row.key, headers), pgn, hash: scoreKey(pgn) };
+      return { key: row.key, headers, pgn: decodePgn(row) };
     });
+    return { records, scanned: summary.scanned, extracted: summary.exported, excluded, recovery };
+  } finally {
+    stage?.close();
+    await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
 
+async function pgnRecords(input, isDirectory, values, signal) {
+  const files = isDirectory
+    ? (await readdir(input, { withFileTypes: true }))
+      .filter(entry => entry.isFile() && extname(entry.name).toLowerCase() === '.pgn')
+      .map(entry => join(input, entry.name)).sort()
+    : [input];
+  if (!files.length) throw Error('No PGN files found.');
+  const decoder = new TextDecoder(values.charset ?? 'utf-8', { fatal: true });
+  const records = [];
+  for (const [index, path] of files.entries()) {
+    signal.throwIfAborted();
+    try {
+      const pgn = decoder.decode(await readFile(path));
+      const headers = pgnHeaders(pgn);
+      records.push({ key: index + 1, pgn, headers, filename: basename(path) });
+    } catch (error) {
+      throw Error(`${basename(path)}: ${error.message}`, { cause: error });
+    }
+  }
+  return { records, scanned: files.length, extracted: files.length, excluded: [] };
+}
+
+async function run(values, signal) {
+  if (!values.target || !values.input) throw Error('Supply both --input and --target.');
+  const input = resolve(values.input);
+  const isDirectory = (await stat(input)).isDirectory();
+  const format = isDirectory ? '.pgn' : extname(input).toLowerCase();
+  if (!['.pgn', '.cbv', '.cbh'].includes(format)) throw Error('Supply a PGN file or folder, or a .cbv or .cbh file.');
+  if (format === '.pgn' && values.refresh) throw Error('--refresh requires a ChessBase book.');
+  const book = values.title ?? basename(input, isDirectory ? '' : extname(input));
+  if (!bookLabel(book)) throw Error('Enter a book title.');
+  const tag = bookLabel(book).slice(0, 64).trimEnd();
+  const { records, ...summary } = format === '.pgn'
+    ? await pgnRecords(input, isDirectory, values, signal)
+    : await chessBaseRecords(input, format, values, signal);
+  const target = resolve(values.target);
+  const store = new EndgamesStore(target);
+  try {
     const db = store.open();
     const result = db.transaction(() => {
-      const savedHashes = new Set();
+      const savedHashes = new Map();
       const existing = new Map();
       const prefix = bookLabel(book) + ' · #';
       for (const row of db.prepare('SELECT id, title, revision, pgn FROM attempt_studies JOIN attempts ON id = attemptId').iterate()) {
-        if (!values.refresh) savedHashes.add(scoreKey(row.pgn));
+        if (!values.refresh) savedHashes.set(scoreKey(row.pgn), row.id);
         else if (row.title.startsWith(prefix)) {
           const id = pgnHeaders(row.pgn).ChessBaseRecordId;
           if (!id || !(row.title.startsWith(prefix + id + ' · ') || row.title === prefix + id)) continue;
@@ -75,28 +110,28 @@ async function run(values, signal) {
       for (const record of records) {
         signal.throwIfAborted();
         const previous = existing.get(record.key);
-        if (previous?.hash === record.hash || savedHashes.has(record.hash)) {
-          alreadyPresent++;
-          continue;
-        }
+        const hash = scoreKey(record.pgn);
+        const duplicateId = previous?.hash === hash ? previous.id : savedHashes.get(hash);
         try {
-          const study = previous
+          const study = duplicateId ? store.get(duplicateId) : previous
             ? store.refreshStudy({ id: previous.id, expectedRevision: previous.revision, pgn: record.pgn })
-            : store.importStudy({ title: record.title, pgn: record.pgn });
-          if (scoreKey(study.studyPgn) !== record.hash) throw Error('Saved score checksum differs from the extracted score.');
-          savedHashes.add(record.hash);
-          if (previous) refreshed++;
+            : store.importStudy({ title: studyTitle(book, record.key, record.headers), pgn: record.pgn, tags: [tag] });
+          if (scoreKey(study.studyPgn) !== hash) throw Error('Saved score checksum differs from the extracted score.');
+          if (!study.tags.some(label => label.toLowerCase() === tag.toLowerCase())) {
+            store.setTags({ id: study.id, expectedRevision: study.revision, tags: [...study.tags, tag] });
+          }
+          if (!values.refresh) savedHashes.set(hash, study.id);
+          if (duplicateId) alreadyPresent++;
+          else if (previous) refreshed++;
           else imported++;
-        } catch (error) { errors.push('#' + record.key + ' ' + error.message); }
+        } catch (error) { errors.push((record.filename ?? '#' + record.key) + ' ' + error.message); }
       }
-      if (errors.length) throw Error(`Could not import ${errors.length} ChessBase records. The batch was rolled back.\n` + errors.join('\n'));
+      if (errors.length) throw Error(`Could not import ${errors.length} records. The batch was rolled back.\n` + errors.join('\n'));
       return { imported, refreshed, alreadyPresent, totalStudies: db.prepare('SELECT count(*) AS count FROM attempt_studies').get().count };
     }).immediate();
-    return { target, ...result, scanned: summary.scanned, extracted: summary.exported, excluded, recovery };
+    return { target, ...result, ...summary };
   } finally {
-    stage?.close();
     store.close();
-    await rm(scratch, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 

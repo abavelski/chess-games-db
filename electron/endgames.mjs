@@ -33,6 +33,7 @@ export function registerEndgames({ app, ipcMain, dialog, clipboard, getWindow, a
     create: input => store.create(input),
     openPgn: () => openPgnFile(dialog, getWindow(), 'Import endgame PGN'),
     importStudy: input => store.importStudy(input),
+    setTags: input => store.setTags(input),
     appendMove: input => store.appendMove(input),
     takeBack: input => store.takeBack(input),
     setOpponent: input => store.setOpponent(input),

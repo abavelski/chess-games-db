@@ -102,6 +102,17 @@ async function smoke() {
       await waitEndgames(() => eg().querySelector('dialog[open]'));
       egButton('Delete attempt').click();
       await waitEndgames(() => eg().querySelectorAll('.endgame-attempts li').length === 1);
+      egButton('Edit tags').click();
+      await waitEndgames(() => eg().querySelector('dialog[open]'));
+      if (egInput('Tags (one per line)').value !== 'My play') throw Error('Missing practice tag');
+      egSet('Tags (one per line)', 'My play\\nRook practice');
+      egButton('Save tags').click();
+      await waitEndgames(() => !eg().querySelector('dialog[open]') &&
+        Array.from(egInput('Filter by tag').options).some(option => option.value === 'rook practice'));
+      egSet('Filter by tag', 'rook practice');
+      await waitEndgames(() => eg().querySelector('.endgame-tags')?.textContent.includes('Rook practice'));
+      if (eg().querySelectorAll('.endgame-attempts li').length !== 1) throw Error('Wrong tag filter count');
+      egSet('Filter by tag', '');
       workspaceButton('Games').click();
       await waitEndgames(() => eg().closest('.workspace-pane').hidden);
       workspaceButton('Endgames').click();

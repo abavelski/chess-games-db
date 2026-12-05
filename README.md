@@ -22,7 +22,11 @@ Open **Endgames → New position** to paste a six-field FEN or compose a positio
 
 Saved attempts open in analysis from the starting position. Use **Resume** to continue an unfinished attempt or **Play again** to create a separate attempt from the same root. Analysis supports temporary lines, engine suggestions, arrows, square marks, notes, and mistake glyphs. Copy or export a PGN from analysis, or back up the entire collection from the attempts list.
 
+Use **Edit tags** on a saved position or study to add or remove labels, then use **Filter by tag** to find matching entries. Personal practice attempts get the **My play** tag automatically. A new attempt started from a saved item also inherits its tags.
+
 Endgames works offline and stores attempts in `endgames.sqlite3` under the app's user data folder. Review, setup, and export work without an archive or configured engines. Live practice uses the [existing local engine configuration](docs/tasks/local-engine-review/SETUP.md).
+
+To import a folder of one-position PGNs as studies, run `npm run import:endgames -- --input path/to/pgns --target path/to/endgames.sqlite3 --title "Book title"`. The title is added as a tag. Repeating the import with the same scores reuses the saved studies.
 
 ## Run the desktop app
 

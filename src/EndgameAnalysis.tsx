@@ -205,7 +205,7 @@ export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onP
     if (position.kind !== 'valid' || position.outcome.result !== '*') return;
     beforePositionChange(() => onPractice({
       title: saved.title, initialFen: position.fen, humanColor: imported ? position.current.turn : saved.humanColor,
-      engine: saved.engine, rating: saved.rating,
+      engine: saved.engine, rating: saved.rating, tags: saved.tags,
     }, saved, { path, variation, orientation }));
   }
 

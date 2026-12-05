@@ -94,6 +94,9 @@ body:has(.workspace-root[data-workspace=endgames]) { min-width: 0; }
   .endgame-attempt-details p, .endgame-attempt-details h3 { margin: 3px 0; }
   .endgame-attempt-details p { color: #56685c; }
   .endgame-attempt-details .eco-tag { white-space: nowrap; margin-right: 4px; }
+  .endgame-tag-filter { min-width: 10rem; max-width: 100%; }
+  .endgame-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .endgame-tags .eco-tag { white-space: normal; overflow-wrap: anywhere; margin: 0; }
   .endgame-title { max-width: 100%; overflow-wrap: anywhere; background: transparent; color: #263e32; }
   .endgame-title:hover:not(:disabled) { color: #35644c; text-decoration: underline; }
   .endgame-thumbnail { pointer-events: none; }

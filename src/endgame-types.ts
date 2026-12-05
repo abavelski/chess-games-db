@@ -6,10 +6,11 @@ export interface EndgameShape { brush: 'green' | 'red' | 'blue' | 'yellow'; orig
 export interface EndgameAnnotation { shapes: EndgameShape[]; note: string; nags: number[] }
 export interface EndgameOpponent { engine: EngineName; rating: number | null }
 export interface EndgameDraft extends EndgameOpponent {
-  title: string; initialFen: string; humanColor: Color; annotation?: EndgameAnnotation;
+  title: string; initialFen: string; humanColor: Color; annotation?: EndgameAnnotation; tags?: string[];
 }
-export interface EndgameHeader extends Omit<EndgameDraft, 'annotation'> {
+export interface EndgameHeader extends Omit<EndgameDraft, 'annotation' | 'tags'> {
   id: string; revision: number; createdAt: string; updatedAt: string;
+  tags: string[];
   state: 'unfinished' | 'finished' | 'abandoned'; result: PieceGameOutcome['result']; reason: string | null;
 }
 export interface EndgameSummary extends EndgameHeader { isStudy: 0 | 1; plyCount: number; lastPlayedAt: string; lastEngine: EngineName | null; lastRating: number | null }
@@ -23,11 +24,12 @@ interface Version extends Target { expectedRevision: number }
 interface EndgamesAPI {
   status(): Promise<{ schemaVersion: number }>;
   readClipboardImage(): Promise<Uint8Array | null>;
-  list(input: { offset?: number; limit?: number }): Promise<{ rows: EndgameSummary[]; offset: number; limit: number; total: number }>;
+  list(input: { offset?: number; limit?: number; tag?: string }): Promise<{ rows: EndgameSummary[]; offset: number; limit: number; total: number; tags: string[] }>;
   get(input: Target): Promise<EndgameAttempt>;
   create(input: EndgameDraft): Promise<EndgameAttempt>;
   openPgn(): Promise<{ canceled: true } | { canceled: false; pgn: string }>;
-  importStudy(input: { pgn: string; title?: string }): Promise<EndgameAttempt>;
+  importStudy(input: { pgn: string; title?: string; tags?: string[] }): Promise<EndgameAttempt>;
+  setTags(input: Version & { tags: string[] }): Promise<EndgameAttempt>;
   appendMove(input: Version & { expectedPly: number; uci: string; actor: EndgameMove['actor']; engine?: EngineName; rating?: number | null }): Promise<EndgameAttempt>;
   takeBack(input: Version & { expectedPly: number }): Promise<EndgameAttempt>;
   setOpponent(input: Version & EndgameOpponent): Promise<EndgameAttempt>;
