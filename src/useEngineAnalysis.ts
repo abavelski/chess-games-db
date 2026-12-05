@@ -6,8 +6,8 @@ const empty = (status = 'off'): EngineState => ({ status, lines: [], candidates:
 const cache = new Map<string, EngineState>();
 let sequence = 0;
 export function clearAnalysisCache() { cache.clear(); }
-function useOneEngine(position: AnalysisPosition | null, engine: EngineName, enabled: boolean, lines: number, rating: number, revision: number, paused: boolean) {
-  const key = position ? analysisKey(position, engine, { revision, lines, rating }) : '';
+function useOneEngine(position: AnalysisPosition | null, engine: EngineName, enabled: boolean, lines: number, rating: number, revision: number, paused: boolean, budgetMs?: number) {
+  const key = position ? analysisKey(position, engine, { revision, lines, rating, budgetMs }) : '';
   const renderKey = JSON.stringify([key, enabled, paused]);
   const idle = paused ? 'paused' : enabled && position ? 'loading' : 'off';
   const [result, setResult] = useState<{ key: string; value: EngineState }>({ key: renderKey, value: empty(idle) });
@@ -39,7 +39,7 @@ function useOneEngine(position: AnalysisPosition | null, engine: EngineName, ena
     setResult({ key: renderKey, value: cached || snapshot });
     const timer = setTimeout(() => {
       if (cached) return;
-      void api.analyze({ id, engine, initialFen: position.initialFen, moves: position.moves, turn: position.turn, lines, rating }).catch(error => {
+      void api.analyze({ id, engine, initialFen: position.initialFen, moves: position.moves, turn: position.turn, lines, rating, budgetMs }).catch(error => {
         if (active) setResult({ key: renderKey, value: { ...empty('error'), error: String(error.message || error) } });
       });
     }, 180);
@@ -53,5 +53,6 @@ function useOneEngine(position: AnalysisPosition | null, engine: EngineName, ena
 export function useEngineAnalysis(position: AnalysisPosition | null, options: AnalysisOptions, paused = false) {
   const stockfish = useOneEngine(position, 'stockfish', options.stockfish, options.lines, 1500, options.revision, paused);
   const maia = useOneEngine(position, 'maia', options.maia, options.maiaLines, options.rating, options.revision, paused);
-  return { stockfish, maia };
+  const lc0 = useOneEngine(position, 'lc0', options.lc0, options.lc0Lines, 1500, options.revision, paused, options.lc0BudgetMs);
+  return { stockfish, maia, lc0 };
 }

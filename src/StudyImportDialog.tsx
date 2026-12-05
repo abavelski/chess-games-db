@@ -5,15 +5,23 @@ export function StudyImportDialog({onImport,onClose,onBusy}:{onImport:(draft:Stu
  const dialog=useRef<HTMLDialogElement>(null);
  const [pgn,setPgn]=useState(''),[title,setTitle]=useState('Imported chapter'),[tags,setTags]=useState(''),[url,setUrl]=useState(''),[file,setFile]=useState(false),[busy,setBusyState]=useState(false),[error,setError]=useState('');
  function setBusy(value:boolean){setBusyState(value);onBusy(value);}
- useEffect(()=>{dialog.current?.showModal();},[]);
+ useEffect(()=>{const element=dialog.current;element?.showModal();return()=>element?.close();},[]);
  async function choose(){setBusy(true);setError('');try{const answer=await window.personalStudies.openPgn();if(!answer.canceled){setPgn(answer.pgn!);setFile(true);}}catch(e){setError(String(e));}finally{setBusy(false);}}
  async function submit(){setBusy(true);setError('');try{await onImport({title,pgn,tags:tags.split(',').filter(t=>t.trim()),origin_kind:url?'lichess-pgn':file?'pgn-file':'pgn-paste',origin_url:url||null});onClose();}catch(e){setError(String(e));}finally{setBusy(false);}}
- return <dialog ref={dialog} aria-label="Import chapter PGN" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}><h2>Import one game / Lichess chapter</h2><p>In Lichess, export Chapter PGN with comments and variations. Import works offline and creates a new local study.</p>
-  {error&&<p role="alert">{error}</p>}
-  <fieldset disabled={busy}><label>Local title<input aria-label="Import study title" value={title} onChange={e=>setTitle(e.target.value)}/></label>
-  <label>Local tags<input value={tags} onChange={e=>setTags(e.target.value)}/></label>
-  <label>Optional Lichess source URL (provenance only)<input aria-label="Import source URL" value={url} onChange={e=>setUrl(e.target.value)}/></label>
-  <button onClick={()=>void choose()}>Choose PGN file</button><label>Paste one-game PGN<textarea aria-label="Import PGN text" rows={10} value={pgn} onChange={e=>{setPgn(e.target.value);setFile(false);}}/></label>
-  <button disabled={!pgn.trim()} onClick={()=>void submit()}>Import as new study</button><button onClick={onClose}>Cancel import</button></fieldset>
+ return <dialog className="workspace-dialog study-import-dialog" ref={dialog} aria-label="Import chapter PGN" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
+  <h2>Import one game or Lichess chapter</h2>
+  <p>In Lichess, export Chapter PGN with comments and variations.</p>
+  {error&&<p className="notice error" role="alert">{error}</p>}
+  <fieldset disabled={busy}>
+   <label className="field"><span>Local title</span><input aria-label="Import study title" value={title} onChange={e=>setTitle(e.target.value)}/></label>
+   <label className="field"><span>Local tags</span><input value={tags} onChange={e=>setTags(e.target.value)}/></label>
+   <label className="field"><span>Optional Lichess source URL</span><input aria-label="Import source URL" value={url} onChange={e=>setUrl(e.target.value)}/></label>
+   <label className="field"><span>Chapter PGN</span><textarea aria-label="Import PGN text" rows={10} value={pgn} onChange={e=>{setPgn(e.target.value);setFile(false);}}/></label>
+   <div className="workspace-dialog-actions">
+    <button type="button" className="secondary-button" onClick={()=>void choose()}>Choose PGN file</button>
+    <button type="button" className="secondary-button" onClick={onClose}>Cancel import</button>
+    <button type="button" className="primary-button" disabled={!pgn.trim()} onClick={()=>void submit()}>Import as new study</button>
+   </div>
+  </fieldset>
  </dialog>;
 }

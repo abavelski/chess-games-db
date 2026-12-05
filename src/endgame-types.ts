@@ -1,11 +1,11 @@
 import type { Color } from 'chessops/types';
 import type { PieceSymbol } from '../lib/endgames/pieces.mjs';
-import type { EngineName } from './engine-types';
+import type { PlayingEngineName } from './engine-types';
 import type { PieceGameOutcome } from './piece-game.mjs';
 
 export interface EndgameShape { brush: 'green' | 'red' | 'blue' | 'yellow'; orig: string; dest?: string }
 export interface EndgameAnnotation { shapes: EndgameShape[]; note: string; nags: number[] }
-export interface EndgameOpponent { engine: EngineName; rating: number | null }
+export interface EndgameOpponent { engine: PlayingEngineName; rating: number | null }
 export interface EndgameDraft extends EndgameOpponent {
   title: string; initialFen: string; humanColor: Color; annotation?: EndgameAnnotation; tags?: string[];
 }
@@ -15,8 +15,8 @@ export interface EndgameHeader extends Omit<EndgameDraft, 'annotation' | 'tags'>
   favourite: boolean;
   state: 'unfinished' | 'finished' | 'abandoned'; result: PieceGameOutcome['result']; reason: string | null;
 }
-export interface EndgameSummary extends EndgameHeader { isStudy: 0 | 1; plyCount: number; lastPlayedAt: string; lastEngine: EngineName | null; lastRating: number | null; pieceTags: string[] }
-export interface EndgameMove { ply: number; uci: string; actor: 'human' | 'engine'; engine: EngineName | null; rating: number | null; createdAt: string }
+export interface EndgameSummary extends EndgameHeader { isStudy: 0 | 1; plyCount: number; lastPlayedAt: string; lastEngine: PlayingEngineName | null; lastRating: number | null; pieceTags: string[] }
+export interface EndgameMove { ply: number; uci: string; actor: 'human' | 'engine'; engine: PlayingEngineName | null; rating: number | null; createdAt: string }
 export interface EndgameAttempt extends EndgameHeader {
   studyPgn?: string;
   moves: EndgameMove[]; annotations: Record<number, EndgameAnnotation | undefined>; sans: string[]; tailFen: string;
@@ -34,7 +34,7 @@ interface EndgamesAPI {
   importStudy(input: { pgn: string; title?: string; tags?: string[] }): Promise<EndgameAttempt>;
   setTags(input: Version & { tags: string[] }): Promise<EndgameAttempt>;
   setFavourite(input: Target & { favourite: boolean }): Promise<boolean>;
-  appendMove(input: Version & { expectedPly: number; uci: string; actor: EndgameMove['actor']; engine?: EngineName; rating?: number | null }): Promise<EndgameAttempt>;
+  appendMove(input: Version & { expectedPly: number; uci: string; actor: EndgameMove['actor']; engine?: PlayingEngineName; rating?: number | null }): Promise<EndgameAttempt>;
   takeBack(input: Version & { expectedPly: number }): Promise<EndgameAttempt>;
   setOpponent(input: Version & EndgameOpponent): Promise<EndgameAttempt>;
   setAnnotations(input: Version & { ply: number; annotation: EndgameAnnotation }): Promise<EndgameAttempt>;

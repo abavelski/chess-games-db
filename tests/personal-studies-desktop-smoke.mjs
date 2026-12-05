@@ -29,10 +29,12 @@ const timeout=setTimeout(()=>{console.error('Personal studies desktop timeout');
 async function smoke() {
 let code=0;
 try {
- const created=once(app,'browser-window-created');await import('../electron/main.mjs');const [,win]=await created;await once(win.webContents,'did-finish-load');
+ const created=once(app,'browser-window-created');await import('../electron/main.mjs');const [,win]=await created;
+ win.webContents.setBackgroundThrottling(false);
+ await once(win.webContents,'did-finish-load');
  assert.equal(existsSync(studyPath),false);
  await win.webContents.executeJavaScript(`(async()=>{
-  window.studyWait=async fn=>{const end=Date.now()+6000;while(!fn()){if(Date.now()>end)throw Error('Study UI timeout: '+fn);await new Promise(r=>setTimeout(r,25));}};
+  window.studyWait=async fn=>{const end=Date.now()+6000;while(!fn()){if(Date.now()>end)throw Error('Study UI timeout: '+fn+' (workspace='+document.querySelector('.workspace-root')?.dataset.workspace+', studies='+document.querySelector('.personal-studies-workspace')?.textContent.slice(0,250)+')');await new Promise(r=>setTimeout(r,25));}};
   await studyWait(()=>document.querySelector('.result-item'));
   document.querySelector('.result-item').click();await studyWait(()=>document.querySelector('[aria-label="Next move"]'));
   document.querySelector('[aria-label="Next move"]').click();await studyWait(()=>document.querySelector('.review-move[aria-current="step"]'));
@@ -49,39 +51,61 @@ try {
   await studyWait(()=>!document.querySelector('.personal-studies-workspace').closest('[hidden]'));
   if((await openingStudy.settings()).workspace!=='openings')throw Error('Studies replaced games/openings preference');
   window.studyButton=text=>[...document.querySelectorAll('.personal-studies-workspace button')].find(b=>b.textContent===text);
+  window.studyControl=label=>{
+    const control=document.querySelector('.study-review [aria-label="'+label+'"]');
+    if(!control)throw Error('Missing study control: '+label);
+    return control;
+  };
+  window.studyClick=async label=>{
+    await studyWait(()=>document.querySelector('.study-review [aria-label="'+label+'"]'));
+    studyControl(label).click();
+  };
   window.studyField=(label,value)=>{const el=document.querySelector('[aria-label="'+label+'"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
   studyButton('New study').click();await studyWait(()=>document.querySelector('[aria-label="Study title"]'));
   studyField('Study title','Round 3');await studyWait(()=>document.querySelector('[aria-label="Study title"]').value==='Round 3');
   studyField('Study White','Alice');await studyWait(()=>document.querySelector('[aria-label="Study White"]').value==='Alice');
   studyField('Study tags','Endgame, endgame');studyButton('Save study').click();
   await new Promise(r=>setTimeout(r,150));
-  await studyWait(()=>!studyButton('Save study').disabled);
+  await studyWait(()=>document.querySelector('.study-save-status').textContent.startsWith('Saved'));
   const records=await personalStudies.list({search:'Alice'});if(records.total!==1||records.rows[0].tags.length!==1)throw Error('Metadata/tag save failed');
-  studyButton('Back to studies').click();await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Round 3');
+  studyButton('Back to studies').click();await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Round 3');
   studyField('Search studies','missing');await studyWait(()=>document.querySelector('.personal-studies-workspace [role="status"]').textContent==='0 studies');
   studyField('Search studies','Alice');await studyWait(()=>document.querySelector('.study-list button'));
  })()`);
  const annotated=readFileSync(new URL('./fixtures/personal-studies/annotated.pgn',import.meta.url),'utf8');
  await win.webContents.executeJavaScript(`(async()=>{
   await personalStudies.create({title:'Nested example',pgn:${JSON.stringify(annotated)}});
-  studyField('Search studies','Nested example');await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Nested example');
+  studyField('Search studies','Nested example');await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Nested example');
   document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('.study-review cg-board'));
   const moves=[...document.querySelectorAll('.study-review .review-move')];
   const nested=moves.find(b=>b.textContent.includes('Nc3'));if(!nested)throw Error('Nested branch absent');nested.click();
   await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('Nc3'));
   const selected=document.querySelector('.study-review .review-move[aria-current="step"]').dataset.reviewPath;
-  studyButton('Flip study board').click();
+  document.querySelector('.study-review [aria-label="Game review settings"]').click();
+  await studyClick('Flip board');studyButton('Done').click();
+  const sourceMove=moves.find(move=>move.textContent.includes('e4'));sourceMove.click();
+  await studyWait(()=>sourceMove.getAttribute('aria-current')==='step');
+  studyControl('Add comment').click();
+  await studyWait(()=>document.querySelector('.study-review textarea'));
+  const personal=studyControl('My comment on this position');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(personal,'My take on e4');
+  personal.dispatchEvent(new Event('input',{bubbles:true}));
+  await studyWait(()=>document.querySelector('.study-review .personal-comment')?.textContent.includes('My take on e4'));
+  if(![...document.querySelectorAll('.study-review .review-comment')].some(comment=>comment.textContent.includes('Space')))throw Error('Author commentary disappeared');
+  studyControl('Add comment').click();nested.click();
   studyField('Study title','Renamed example');
   if(document.querySelector('.study-review .review-move[aria-current="step"]').dataset.reviewPath!==selected)throw Error('Metadata rerender lost nested selection');
   window.studyPlay=async move=>{studyField('Study move',move);await studyWait(()=>document.querySelector('[aria-label="Study move"]').value===move);studyButton('Add move').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes(move));};
   await studyPlay('a6');await studyPlay('Nf3');await studyPlay('d6');
-  studyButton('Delete selected move and descendants').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('Nf3'));
-  document.querySelector('[aria-label="Study first position"]').click();await studyWait(()=>!document.querySelector('.study-review .review-move[aria-current="step"]'));
+  studyControl('Delete selected move and descendants').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('Nf3'));
+  studyControl('First position').click();await studyWait(()=>!document.querySelector('.study-review .review-move[aria-current="step"]'));
   await studyPlay('d4');
   studyField('Study drawing origin','d2');studyField('Study drawing destination','d4');studyButton('Toggle drawing').click();
   await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"] .lucide-compass'));
-  const prose=document.querySelector('[aria-label="Study position comment"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prose,'My branch — København');prose.dispatchEvent(new Event('input',{bubbles:true}));
-  await studyWait(()=>[...document.querySelectorAll('.study-review .review-comment')].some(el=>el.textContent.includes('My branch')));
+  studyControl('Add comment').click();
+  await studyWait(()=>document.querySelector('.study-review textarea'));
+  const prose=studyControl('My comment on this position');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(prose,'My branch — København');prose.dispatchEvent(new Event('input',{bubbles:true}));
+  await studyWait(()=>[...document.querySelectorAll('.study-review .review-comment')].some(el=>el.classList.contains('personal-comment')&&el.textContent.includes('My branch')));
   studyButton('Save study').click();await new Promise(r=>setTimeout(r,150));
   const record=(await personalStudies.list({search:'Renamed example'})).rows[0],stored=await personalStudies.get({id:record.id});
   if(!stored.pgn.includes('[%cal Gd2d4]')||!stored.pgn.includes('My branch — København'))throw Error('Drawing or prose not persisted');
@@ -92,7 +116,7 @@ try {
   studyButton('Save study').click();await studyWait(()=>document.querySelector('.personal-studies-workspace [role="alert"]')?.textContent.includes('conflict'));
   if(document.querySelector('[aria-label="Study title"]').value!=='Local draft')throw Error('Conflict lost draft');
   studyButton('Back to studies').click();await studyWait(()=>document.querySelector('dialog[open]'));studyButton('Discard and leave').click();await studyWait(()=>document.querySelector('.study-list'));
-  studyField('Search studies','Concurrent copy');await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Concurrent copy');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('[aria-label="Study title"]'));
+  studyField('Search studies','Concurrent copy');await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Concurrent copy');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('[aria-label="Study title"]'));
   studyField('Study title','Close draft');await studyWait(()=>document.querySelector('.study-save-status').textContent==='Unsaved changes');
  })()`);
  win.close();
@@ -104,7 +128,12 @@ try {
   await studyWait(()=>document.querySelector('[aria-label="Study title"]')?.value==='Imported chapter');
   await studyWait(()=>document.querySelector('.study-review svg.cg-shapes line, .study-review svg.cg-shapes circle'));
   studyButton('Back to studies').click();await studyWait(()=>document.querySelector('.study-list'));studyButton('New study').click();await studyWait(()=>document.querySelector('[aria-label="Study title"]'));
+  studyControl('Game review settings').click();
+  await studyWait(()=>document.querySelector('.study-review .engine-setup[open]'));
+  [...document.querySelectorAll('.study-review .engine-setup label')].find(label=>label.textContent==='Evaluation bar').querySelector('input').click();
+  studyButton('Done').click();
   studyButton('Stockfish').click();studyButton('Maia').click();
+  await studyWait(()=>document.querySelector('.study-review .evaluation-bar'));
   await studyWait(()=>document.querySelector('.study-review .engine-line button')&&document.querySelector('.study-review .maia-candidates button'));
   if(document.querySelector('.study-save-status').textContent==='Unsaved changes')throw Error('Engine evaluation persisted implicitly');
   document.querySelector('.study-review .engine-line button').click();await studyWait(()=>studyButton('Add suggested continuation'));
@@ -116,11 +145,15 @@ try {
   await studyWait(()=>document.querySelector('.personal-studies-workspace .stockfish-analysis .engine-status').textContent.includes('paused'));
   document.querySelector('[aria-label="Workspaces"] button:nth-child(3)').click();await studyWait(()=>!document.querySelector('.personal-studies-workspace').closest('[hidden]'));
   studyButton('!').click();await studyWait(()=>document.querySelector('.study-save-status').textContent==='Unsaved changes');
-  document.querySelector('[aria-label="Study first position"]').click();await studyWait(()=>!document.querySelector('.study-review .review-move[aria-current="step"]'));
-  const root=document.querySelector('[aria-label="Study position comment"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(root,'Root release note');root.dispatchEvent(new Event('input',{bubbles:true}));
+  studyControl('First position').click();await studyWait(()=>!document.querySelector('.study-review .review-move[aria-current="step"]'));
+  studyControl('Add comment').click();
+  await studyWait(()=>document.querySelector('.study-review textarea'));
+  const root=studyControl('My comment on this position');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(root,'Root release note');root.dispatchEvent(new Event('input',{bubbles:true}));
   studyButton('Back to studies').click();await studyWait(()=>document.querySelector('dialog[aria-label="Unsaved study changes"][open]'));studyButton('Save and leave').click();await studyWait(()=>document.querySelector('.study-list'));
-  studyField('Search studies','Untitled study');await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Untitled study');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('.study-review cg-board'));
-  if(document.querySelector('[aria-label="Study position comment"]').value!=='Root release note'||!document.querySelector('.study-review .review-glyph'))throw Error('Root notes or NAG lost on reopen');
+  studyField('Search studies','Untitled study');await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Untitled study');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('.study-review cg-board'));
+  studyControl('Add comment').click();
+  await studyWait(()=>document.querySelector('.study-review textarea'));
+  if(studyControl('My comment on this position').value!=='Root release note'||!document.querySelector('.study-review .review-glyph'))throw Error('Root notes or NAG lost on reopen');
   studyButton('Copy chapter PGN').click();await studyWait(()=>document.querySelector('.personal-studies-workspace').textContent.includes('Copied saved chapter PGN.'));
   studyButton('Export chapter PGN').click();await studyWait(()=>document.querySelector('.personal-studies-workspace').textContent.includes('Exported saved chapter PGN.'));
  })()`);
@@ -130,7 +163,7 @@ try {
  assert.equal(existsSync(exportPath),true);
  const metrics=await win.webContents.executeJavaScript(`(async()=>{
   let pgn='';for(let n=1;n<=256;n++)pgn+=n+'. '+(n%2?'Nf3 Nf6':'Ng1 Ng8')+' ';pgn=pgn.replace('Nf3 Nf6','Nf3 (1. d4 d5 (1... Nf6) 2. c4) Nf6')+'*';
-  await personalStudies.create({title:'Long performance fixture',pgn});studyField('Search studies','Long performance fixture');await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Long performance fixture');
+  await personalStudies.create({title:'Long performance fixture',pgn});studyField('Search studies','Long performance fixture');await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Long performance fixture');
   const start=performance.now();document.querySelector('.study-list button').click();await studyWait(()=>document.querySelectorAll('.study-review .review-move').length>=512&&document.querySelector('.study-review cg-board'));
   const rendered=performance.now()-start;document.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('Ng8'));
   const board=document.querySelector('.study-review .review-board').getBoundingClientRect(),metadata=document.querySelector('.study-metadata').getBoundingClientRect();if(board.bottom>metadata.top+1)throw Error('Study board overlaps metadata');
@@ -139,12 +172,12 @@ try {
  console.log('Personal studies rendering:',JSON.stringify(metrics));
  const squares=await win.webContents.executeJavaScript(`(async()=>{
   studyButton('Back to studies').click();await studyWait(()=>document.querySelector('.study-list'));
-  await personalStudies.create({title:'Promotion fixture',pgn:'1. a4 h5 2. a5 h4 3. a6 h3 4. axb7 hxg2 *'});studyField('Search studies','Promotion fixture');await studyWait(()=>document.querySelector('.study-list button')?.textContent==='Promotion fixture');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('.study-review cg-board'));
-  document.querySelector('[aria-label="Study last position"]').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('hxg2'));
+  await personalStudies.create({title:'Promotion fixture',pgn:'1. a4 h5 2. a5 h4 3. a6 h3 4. axb7 hxg2 *'});studyField('Search studies','Promotion fixture');await studyWait(()=>document.querySelector('.study-list button strong')?.textContent==='Promotion fixture');document.querySelector('.study-list button').click();await studyWait(()=>document.querySelector('.study-review cg-board'));
+  studyControl('Last mainline position').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('hxg2'));
   const box=document.querySelector('.study-review cg-board').getBoundingClientRect();return [[1,1],[0,0]].map(([file,rank])=>({x:Math.round(box.x+(file+.5)*box.width/8),y:Math.round(box.y+(rank+.5)*box.height/8)}));
  })()`);
  for(const point of squares){win.webContents.sendInputEvent({type:'mouseMove',...point});win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...point});win.webContents.sendInputEvent({type:'mouseUp',button:'left',clickCount:1,...point});}
- await win.webContents.executeJavaScript(`(async()=>{await studyWait(()=>document.querySelector('dialog[aria-label="Choose promotion"][open]'));studyButton('Knight').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('bxa8=N'));studyButton('Save study').click();await studyWait(()=>document.querySelector('.study-save-status').textContent.startsWith('Saved'));})()`);
+ await win.webContents.executeJavaScript(`(async()=>{await studyWait(()=>document.querySelector('dialog[aria-label="Choose promotion"][open]'));studyButton('knight').click();await studyWait(()=>document.querySelector('.study-review .review-move[aria-current="step"]')?.textContent.includes('bxa8=N'));studyButton('Save study').click();await studyWait(()=>document.querySelector('.study-save-status').textContent.startsWith('Saved'));})()`);
  assert.equal(existsSync(studyPath),true);assert.deepEqual(readFileSync(archive),before);
  assert.deepEqual(readFileSync(opening.output),openingBefore);assert.deepEqual(counts(archive),archiveCounts);assert.deepEqual(counts(opening.output),openingCounts);
  console.log('Personal studies desktop passed: create/edit/save/reopen, nested branches, prose, drawings, NAGs, conflict/close guards, import/export, engines/Piece mode, backup/delete, workspace state and archive/opening byte and row preservation.');

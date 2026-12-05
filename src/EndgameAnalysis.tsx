@@ -15,10 +15,11 @@ import { sameEndgameAnnotation } from './endgame-session.mjs';
 import { EndgameBoard, drawingHelp } from './EndgameBoard';
 import { EndgameBoardLayout } from './EndgameBoardLayout';
 import { emptyEndgameAnnotation, EndgameDiscardDialog, PromotionPicker, type EndgameLeaveGuard, type PromotionRole } from './EndgameControls';
-import { EnginePanel, EvaluationBar, readReviewPreferences } from './EnginePanel';
+import { EnginePanel, EvaluationBar, evaluationSource, readReviewPreferences } from './EnginePanel';
 import { ReviewMoves } from './ReviewMoves';
 import { commentText, extendReviewPosition, ordinalPathPart, reviewPgn } from './pgn.mjs';
 import { useEngineAnalysis } from './useEngineAnalysis';
+import type { AnalysisOptions } from './engine-types';
 import type { EndgameAnnotation, EndgameAttempt, EndgameDraft, EndgameShape } from './endgame-types';
 
 const preferencesKey = 'endgame-analysis-v1';
@@ -61,7 +62,10 @@ export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onP
   const transcript = useRef<HTMLDivElement>(null);
   const [prefs] = useState(() => readReviewPreferences(preferencesKey));
   const [display, setDisplay] = useState(prefs.display);
-  const [options, setOptions] = useState({ stockfish: false, maia: false, lines: prefs.lines, maiaLines: prefs.maiaLines, rating: prefs.rating, revision: 0 });
+  const [options, setOptions] = useState<AnalysisOptions>({
+    stockfish: false, maia: false, lc0: false, lines: prefs.lines, maiaLines: prefs.maiaLines,
+    lc0Lines: prefs.lc0Lines, lc0BudgetMs: prefs.lc0BudgetMs, rating: prefs.rating, revision: 0,
+  });
 
   const imported = !!saved.studyPgn;
   const basePgn = useMemo(() => endgamePgn(saved, { includeOpponent: false }), [saved]);
@@ -92,6 +96,7 @@ export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onP
   const showEditor = !imported && !variation;
   const editable = active && !saving && !pending && showEditor;
   const engines = useEngineAnalysis(current, options, !active);
+  const barEngine = evaluationSource(options, display);
   const sourceShapes = imported ? data?.shapes : undefined;
   const arrows: DrawShape[] = [];
   function addArrow(uci: string | undefined, brush: string) {
@@ -103,6 +108,7 @@ export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onP
   }
   if (options.stockfish && display.arrows) for (const line of engines.stockfish.lines) addArrow(line.moves[0], 'engine');
   if (options.maia && display.maiaArrows) for (const candidate of engines.maia.candidates) addArrow(candidate.move, 'maia');
+  if (options.lc0 && display.lc0Arrows) for (const line of engines.lc0.lines) addArrow(line.moves[0], 'leela');
 
   function beforePositionChange(proceed: () => void) {
     if (busy.current || pending) { setError('Resolve the pending annotation save first.'); return; }
@@ -214,8 +220,8 @@ export function EndgameAnalysis({ initial, reviewPosition, active, onResume, onP
       orientation={orientation} shapes={sourceShapes ?? (variation ? undefined : annotation.shapes)} autoShapes={arrows}
       onMove={!saving && !pending && !promotion ? move : undefined}
       onShapes={editable && !promotion ? shapes => annotate({ shapes }) : undefined} />}
-    evaluation={display.bar && options.stockfish &&
-      <EvaluationBar state={engines.stockfish} enabled={active} flipped={orientation === 'black'} />}
+    evaluation={barEngine &&
+      <EvaluationBar state={engines[barEngine]} engine={barEngine} enabled={active} flipped={orientation === 'black'} />}
     footer={<div className="endgame-fields">
       <div className="review-controls" role="group" aria-label="Move navigation">
         <button type="button" aria-label="First" title="First position (Home)" disabled={!path} onClick={() => navigate('')}><ChevronsLeft size={21} aria-hidden="true" /></button>

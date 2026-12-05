@@ -77,7 +77,7 @@ Persist common Lichess/chessbase-style PGN comment directives on the **position 
 
 - **Arrows:** `[%cal Ge2e4,Rd7d5]` = color letter `G/R/B/Y` followed by origin square and destination square, comma-separated.
 - **Square highlights:** `[%csl Gd4,Be5]` = color letter and square.
-- **Comments:** user-entered prose, escaped safely for PGN, independent of directive snippets.
+- **Comments:** personal notes are stored as ordinary root or move PGN comments with a `[%cbpersonal]` marker, alongside existing PGN commentary. The marker lets My Studies reopen a note in its personal comment editor. If another PGN tool strips the marker but keeps the text, the text returns as ordinary PGN commentary. Literal braces use the same lossless text directive as other study comments.
 - **Glyphs:** numeric PGN NAGs (e.g. `$1`, `$2`, `$3`, `$4`, `$5`, `$6`), and preserve other supported NAGs.
 - **Move 0/root annotations:** comments on the game root; test that both exporter and importer maintain them.
 - **Editing:** UI supports drawing toggle/remove/clear at the current position, and modifications only to the user's selected position. Preserve comments and non-drawing tags (`[%eval]`, `[%clk]`, unknown directives) when editing arrows/highlights; do not overwrite an entire comment to alter one `[%cal]` tag. Stable deterministic ordering on serialization.

@@ -24,11 +24,13 @@ export interface ReviewPositionData {
 export function playPgnPass(position: import('chessops/chess').Position): boolean;
 export function reviewPgn(pgn: string, ordinalPaths?: boolean, options?: {
   allowNullMoves?: boolean; onPosition?: (data: ReviewPositionData) => void;
+  readPersonalComment?: (comment: string) => string | undefined;
 }): {
   tokens: ReviewToken[];
   headers: Array<[string, string]>;
   displayPgn: string;
   positionError: string | null;
+  personalComments: Map<string, string>;
 };
 
 export function ordinalPathPart(index: number): string;

@@ -14,7 +14,7 @@ const db = fixtureArchive(path, ['1.e4 {Book note [%crit opening] [%cal Ge2e4] [
 const hash = () => createHash('sha256').update(readFileSync(path)).digest('hex');
 const original = hash();
 writeFileSync(join(temporary, 'archive.json'), JSON.stringify({ path }));
-configureFakeEngines(temporary);
+configureFakeEngines(temporary, { lc0: true });
 const errors = [];
 app.on('browser-window-created', (_event, window) => {
   window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
@@ -25,6 +25,7 @@ async function smoke() {
   const timeout = setTimeout(() => { console.error('Engine desktop smoke timed out'); app.exit(1); }, 45000);
   try {
     const created = once(app, 'browser-window-created'); await import('../electron/main.mjs'); const [, window] = await created;
+    window.webContents.setBackgroundThrottling(false);
     await once(window.webContents, 'did-finish-load');
     await window.webContents.executeJavaScript(`(async () => {
       const wait = async predicate => { const end = Date.now() + 8000; while (!predicate()) { if (Date.now() > end) throw new Error('Timed out: ' + predicate); await new Promise(r => setTimeout(r, 25)); } };
@@ -99,6 +100,22 @@ async function smoke() {
       await window.smokeSetting('Stockfish line count', 3);
       await window.smokeSetting('Maia line count', 3);
       await wait(() => document.querySelectorAll('.engine-line').length === 3 && document.querySelectorAll('.maia-candidates button').length === 3);
+      if (button('Leela').getAttribute('aria-pressed') !== 'false') throw new Error('Leela must default off');
+      await window.smokeSetting('Leela line count', 5);
+      await window.smokeSetting('Leela search time', 1000);
+      await window.smokeSetting('Preferred bar engine', 'lc0');
+      button('Leela').click();
+      await wait(() => document.querySelectorAll('.leela-analysis .engine-line').length === 5 &&
+        document.querySelector('.evaluation-bar')?.getAttribute('aria-label').startsWith('Leela evaluation'));
+      await wait(() => document.querySelector('svg.cg-shapes line[stroke="#2775ae"]'));
+      await window.smokeSetting('Leela arrows', false);
+      await wait(() => !document.querySelector('svg.cg-shapes line[stroke="#2775ae"]'));
+      if (!document.querySelector('svg.cg-shapes line[stroke="#27854c"]') || !document.querySelector('svg.cg-shapes line[stroke="#9155c2"]')) {
+        throw new Error('Leela arrow settings affected another engine');
+      }
+      button('Leela').click();
+      await wait(() => !document.querySelector('.leela-analysis') &&
+        document.querySelector('.evaluation-bar')?.getAttribute('aria-label').startsWith('Stockfish evaluation'));
       document.querySelector('.engine-line button').click(); await wait(() => document.querySelector('.review-move[aria-current="step"]')?.textContent.includes('e4'));
       if (document.querySelector('.personal-move')) throw new Error('Existing book move created a personal branch');
       button('First position').click(); await wait(() => !document.querySelector('.review-move[aria-current="step"]'));

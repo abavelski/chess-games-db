@@ -7,6 +7,7 @@ import { chessgroundDests } from 'chessops/compat';
 import type { Color } from 'chessops/types';
 import type { AnalysisPosition } from './analysis.mjs';
 import type { EndgameShape } from './endgame-types';
+import { reviewEngineBrushes } from './EnginePanel';
 
 interface Props {
   fen: string;
@@ -64,8 +65,8 @@ export function EndgameBoard(props: Props) {
     });
     ground.current.set({ drawable: { brushes: {
       ...ground.current.state.drawable.brushes,
-      engine: { key: 'engine', color: '#27854c', opacity: .75, lineWidth: 9 },
-      maia: { key: 'maia', color: '#9155c2', opacity: .9, lineWidth: 5 },
+      ...reviewEngineBrushes,
+      maia: { ...reviewEngineBrushes.human, key: 'maia' },
     } } });
     // Chessground clears drawings on an empty-square click by default.
     // Temporarily disable that behavior for the synchronous left-button handler.

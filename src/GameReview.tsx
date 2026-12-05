@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MessageSquarePlus, Save, Search, Trash2, Scissors } from 'lucide-react';
-import type { Key } from '@lichess-org/chessground/types';
+import { ArrowLeft, ChevronLeft, ChevronRight, Save, Search, Trash2, Scissors } from 'lucide-react';
 import { chessgroundDests } from 'chessops/compat';
 import { makeSquare, parseSquare } from 'chessops/util';
 import { isMoveData } from '@lichess-org/pgn-viewer/game';
 import type { DrawShape } from '@lichess-org/chessground/draw';
 import { FavouriteButton } from './FavouriteButton';
 import { PieceMode } from './PieceMode';
-import { EnginePanel, EvaluationBar, readReviewPreferences, type ReviewDisplay } from './EnginePanel';
+import { EnginePanel, EvaluationBar, evaluationSource, readReviewPreferences, reviewEngineArrows, reviewEngineBrushes, type ReviewDisplay } from './EnginePanel';
 import { appendMove, replayPosition, sourcePosition, switchSideToMove, type AnalysisPosition } from './analysis.mjs';
 import { useEngineAnalysis } from './useEngineAnalysis';
 import type { AnalysisOptions } from './engine-types';
@@ -16,6 +15,7 @@ import { annotationShapes } from '@lichess-org/pgn-viewer/view/glyph';
 import { PgnBoard, type Viewer } from './PgnBoard';
 import { ReviewMoves } from './ReviewMoves';
 import { ReviewBoardFrame } from './ReviewBoardFrame';
+import { ReviewCommentEditor, ReviewCommentToggle, ReviewNavigation } from './ReviewControls';
 import { useBoardResize } from './useBoardResize';
 import { criticalNavigation, criticalReveal, criticalRevealStage } from './critical-positions.mjs';
 import { emptyPersonal, mergePersonal, personalPath, personalReviewTokens, updatePersonalComment, removePersonalMove } from './personal.mjs';
@@ -122,7 +122,10 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
   }, [reviewScore, game.pgn, personal]);
   const [preferences] = useState(readReviewPreferences);
   const [display, setDisplay] = useState(preferences.display);
-  const [analysisOptions, setAnalysisOptions] = useState<AnalysisOptions>({ stockfish: false, maia: false, lines: preferences.lines, maiaLines: preferences.maiaLines, rating: preferences.rating, revision: 0 });
+  const [analysisOptions, setAnalysisOptions] = useState<AnalysisOptions>({
+    stockfish: false, maia: false, lc0: false, lines: preferences.lines, maiaLines: preferences.maiaLines,
+    lc0Lines: preferences.lc0Lines, lc0BudgetMs: preferences.lc0BudgetMs, rating: preferences.rating, revision: 0,
+  });
   const [flipped, setFlipped] = useState(false);
   const [pieceMode, setPieceMode] = useState<{ fen: string; orientation: 'white' | 'black'; scroll: number; focus: HTMLElement | null } | null>(null);
   const returnFromPieceMode = useCallback(() => {
@@ -244,6 +247,7 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
     } catch (error) { setPersonalError(error instanceof Error ? error.message : String(error)); }
   };
   const engines = useEngineAnalysis(position, analysisOptions, !!pieceMode || suspended);
+  const barEngine = evaluationSource(analysisOptions, display);
   const configureBoard = useCallback((board: Viewer) => {
     const current = (() => { try { return sourcePosition(board); } catch { return null; } })();
     if (!current || !board.ground) return;
@@ -252,19 +256,15 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
     const data = board.curData();
     const shapes: DrawShape[] = display.book ? data.shapes.map(shape => ({ orig: makeSquare(shape.from), dest: makeSquare(shape.to), brush: shape.color })) : [];
     const auto: DrawShape[] = display.book && isMoveData(data) ? annotationShapes(data, board.opts.maxGlyphs, board.opts.showRepetitions) : [];
-    const arrows = (moves: string[], brush: string, width: number) => moves.forEach((move, index) => {
-      if (move && move.length >= 4) auto.push({ orig: move.slice(0, 2) as Key, dest: move.slice(2, 4) as Key, brush, modifiers: { lineWidth: Math.max(2, width - index) } });
-    });
-    if (analysisOptions.stockfish && display.arrows) arrows(engines.stockfish.lines.map(line => line.moves[0]), 'engine', 9);
-    if (analysisOptions.maia && display.maiaArrows) arrows(engines.maia.candidates.map(candidate => candidate.move), 'human', 5);
+    auto.push(...reviewEngineArrows(analysisOptions, display, engines));
     board.ground.set({ ...(board.ground.getFen() !== current.fen.split(' ')[0] ? { fen: current.fen } : {}), check: current.position.isCheck(), lastMove: board.cgState().lastMove,
-      drawable: { shapes, autoShapes: auto, brushes: { ...board.ground.state.drawable.brushes, engine: { key: 'engine', color: '#27854c', opacity: 0.75, lineWidth: 9 }, human: { key: 'human', color: '#9155c2', opacity: 0.9, lineWidth: 5 } } },
+      drawable: { shapes, autoShapes: auto, brushes: { ...board.ground.state.drawable.brushes, ...reviewEngineBrushes } },
       turnColor: current.turn, movable: { free: false, color: current.turn, dests: chessgroundDests(current.position), events: { after: (from, to) => {
         const piece = current.position.board.get(parseSquare(from)!);
         if (piece?.role === 'pawn' && (to[1] === '1' || to[1] === '8')) { setPromotion({ from, to, position: current }); return; }
         try { explore(appendMove(current, from, to)); } catch { board.toPath(board.path, false); }
       } } }, draggable: { enabled: true }, selectable: { enabled: true }, premovable: { enabled: false } });
-  }, [explore, onReviewPosition, display, analysisOptions.stockfish, analysisOptions.maia, engines]);
+  }, [explore, onReviewPosition, display, analysisOptions, engines]);
   useEffect(() => {
     const previousTitle = document.title;
     if (suspended) return;
@@ -324,19 +324,16 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
     {navigationWarning && <div role="status" className="notice position-navigation-notice">{navigationWarning}</div>}
     <div className={"review-workspace" + (resize.resizing ? " resizing-board" : "")} ref={resize.workspace}>
       <section className={"review-board" + (article ? " opening-article-board" : "")} data-fen={position?.fen} aria-label={article ? 'Article study board' : 'Game review board'}>
-        <ReviewBoardFrame resize={resize} evaluation={display.bar && analysisOptions.stockfish &&
-          <EvaluationBar state={engines.stockfish} enabled={analysisOptions.stockfish} flipped={flipped} />}>
+        <ReviewBoardFrame resize={resize} evaluation={barEngine &&
+          <EvaluationBar state={engines[barEngine]} engine={barEngine} enabled flipped={flipped} />}>
           <PgnBoard ordinalPaths={sourceReview} pgn={merged.pgn} reviewPath={selectedPath.current} review initialPath={initialPath}
             canSelectPath={canSelectPath} onReady={onReady} onPathChange={onPathChange} configureBoard={configureBoard} />
         </ReviewBoardFrame>
 
-        <div className="review-board-footer" ref={resize.footer}><div className="review-controls" role="group" aria-label="Move navigation">
-          <button title="First position" aria-label="First position" disabled={!ready || !path} onClick={() => go('first')}><ChevronsLeft size={21} /></button>
-          <button title="Previous move" aria-label="Previous move" disabled={!ready || !path} onClick={() => go('prev')}><ChevronLeft size={24} /></button>
-          <span aria-live="polite">{move ? `${Math.ceil((move.ply || 1) / 2)}${(move.ply || 1) % 2 ? '.' : '…'} ${move.san}` : 'Starting position'}</span>
-          <button title="Next move" aria-label="Next move" disabled={!ready || !currentNode?.children.some(node => canSelectPath(node.data.path.path))} onClick={() => go('next')}><ChevronRight size={24} /></button>
-          <button title="Last mainline position" aria-label="Last mainline position" disabled={!ready || revealed.paused || !viewer.current?.game.mainline.length} onClick={() => go('last')}><ChevronsRight size={21} /></button>
-        </div>
+        <div className="review-board-footer" ref={resize.footer}>
+        <ReviewNavigation move={move} canGoBack={ready && !!path}
+          canGoNext={ready && !!currentNode?.children.some(node => canSelectPath(node.data.path.path))}
+          canGoLast={ready && !revealed.paused && !!viewer.current?.game.mainline.length} onNavigate={go} />
         {article && <div className="opening-board-controls">
           <button type="button" onClick={() => { if (position) selectPosition(position.initialFen); }}>Reset position</button>
           <button type="button" onClick={() => selectPosition(INITIAL_FEN)} title="Return to the standard chess starting position">Start from beginning</button>
@@ -361,9 +358,8 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
         </div>}
         <EnginePanel toolbarActions={<>
           {!sourceReview && <>
-          <button type="button" className="review-comment-button" aria-label="Add comment" title={showCommentEditor ? 'Hide comment editor' : merged.comments.has(path) ? 'Edit comment' : 'Add comment'}
-            aria-expanded={showCommentEditor} aria-controls="personal-comment-editor" disabled={!position}
-            onClick={() => setShowCommentEditor(value => !value)}><MessageSquarePlus size={17} aria-hidden="true" /></button>
+          <ReviewCommentToggle editorId="personal-comment-editor" open={showCommentEditor} hasComment={merged.comments.has(path)}
+            disabled={!position} onToggle={() => setShowCommentEditor(value => !value)} />
           <button type="button" className="review-comment-button" aria-label="Save my comments" title="Save my comments and lines"
             disabled={!dirty || savingPersonal || !!merged.error} aria-busy={savingPersonal} onClick={() => void savePersonal()}><Save size={17} aria-hidden="true" /></button>
           <button type="button" className="review-comment-button" aria-label="Delete my lines and comments" title="Delete all my lines and comments in this game"
@@ -376,17 +372,12 @@ export function GameReview({ article, sourceReview = false, initialFlipped = fal
           }}>Piece mode</button>
         </>} onFlip={() => viewer.current?.flip()} canFlip={ready} options={analysisOptions} setOptions={setAnalysisOptions} display={display} setDisplay={updateDisplay} states={engines} position={position} onPreview={moves => { if (position) explore(replayPosition(position.initialFen, moves)); }} />
         {(personalError || merged.error) && <p className="notice error" role="alert">{personalError || merged.error}</p>}
-        {showCommentEditor && <div className="personal-comment-editor" id="personal-comment-editor">
-          <textarea ref={commentEditor} aria-label="My comment on this position" disabled={!position || savingPersonal} maxLength={20000} value={merged.comments.get(path) || ''} placeholder="Write your own comment..."
-            onChange={event => {
-              if (!position) return;
-              const text = event.target.value, moves = [...position.moves];
-              setPersonal(previous => updatePersonalComment(previous, moves, text));
-            }} />
-          <button type="button" className="delete-position-comment" aria-label="Delete comment at this position" title="Delete only the comment at this position"
-            disabled={!position || !merged.comments.has(path) || savingPersonal}
-            onClick={() => { if (position) setPersonal(previous => updatePersonalComment(previous, position.moves, '')); }}><Trash2 size={16} aria-hidden="true" /></button>
-        </div>}
+        {showCommentEditor && <ReviewCommentEditor id="personal-comment-editor" textareaRef={commentEditor} disabled={!position || savingPersonal}
+          maxLength={20000} value={merged.comments.get(path) || ''} onChange={text => {
+            if (!position) return;
+            const moves = [...position.moves];
+            setPersonal(previous => updatePersonalComment(previous, moves, text));
+          }} />}
         {promotion && <div className="promotion-choice" role="group" aria-label="Choose promotion">Promote to {(['queen', 'rook', 'bishop', 'knight'] as const).map(role => <button key={role} onClick={() => { explore(appendMove(promotion.position, promotion.from, promotion.to, role)); setPromotion(null); }}>{role}</button>)}</div>}
         <div className={"review-transcript" + (article ? " opening-reading-body" : "")} ref={bindTranscript}
           data-opening-scroll={article ? true : undefined} data-opening-scroll-key={article?.key}

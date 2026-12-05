@@ -5,26 +5,35 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const engineDefaults = Object.freeze({ stockfishPath: '', pythonPath: '', checkpointPath: '', device: 'auto', threads: Math.max(1, Math.min(4, availableParallelism() - 1)), hash: 256, budget: 3000 });
+export const engineDefaults = Object.freeze({
+  stockfishPath: '', pythonPath: '', checkpointPath: '', lc0Path: '', lc0WeightsPath: '', lc0Backend: '',
+  device: 'auto', threads: Math.max(1, Math.min(4, availableParallelism() - 1)), hash: 256, budget: 3000, lc0Budget: 3000,
+});
+const engineNames = ['stockfish', 'maia', 'lc0'];
+const validBudget = value => Number.isInteger(value) && value >= 100 && value <= 60000;
 const movePattern = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 export function validateSettings(input) {
   const settings = { ...engineDefaults, ...input };
-  for (const key of ['stockfishPath', 'pythonPath', 'checkpointPath']) {
+  for (const key of ['stockfishPath', 'pythonPath', 'checkpointPath', 'lc0Path', 'lc0WeightsPath']) {
     if (typeof settings[key] !== 'string' || settings[key].length > 4096 || /[\r\n\0]/.test(settings[key])) throw new Error(`Invalid ${key}`);
   }
   if (!['auto', 'cpu', 'mps', 'cuda'].includes(settings.device)) throw new Error('Invalid Maia device');
+  if (typeof settings.lc0Backend !== 'string' || !/^[a-z0-9_-]{0,40}$/.test(settings.lc0Backend)) throw new Error('Invalid Leela backend');
+  if (!validBudget(settings.lc0Budget)) throw new Error('Invalid Leela search time');
   for (const [key, min, max] of [['threads', 1, 128], ['hash', 16, 8192], ['budget', 100, 60000]]) {
     if (!Number.isInteger(settings[key]) || settings[key] < min || settings[key] > max) throw new Error(`Invalid ${key}`);
   }
   return Object.fromEntries(Object.keys(engineDefaults).map(key => [key, settings[key]]));
 }
 export function validateRequest(request) {
-  if (!request || typeof request.id !== 'string' || request.id.length > 200 || !['stockfish', 'maia'].includes(request.engine)) throw new Error('Invalid engine request');
+  if (!request || typeof request.id !== 'string' || request.id.length > 200 || !engineNames.includes(request.engine)) throw new Error('Invalid engine request');
   if (typeof request.initialFen !== 'string' || request.initialFen.length > 200 || /[\r\n\0]/.test(request.initialFen) || request.initialFen.split(' ').length !== 6) throw new Error('Invalid starting FEN');
   if (!Array.isArray(request.moves) || request.moves.length > 10000 || request.moves.some(move => typeof move !== 'string' || !movePattern.test(move))) throw new Error('Invalid moves');
   if (!['white', 'black'].includes(request.turn) || ![1, 3, 5].includes(request.lines) || !Number.isInteger(request.rating) || request.rating < 600 || request.rating > 2600) throw new Error('Invalid analysis settings');
+  if (request.budgetMs !== undefined && (request.engine !== 'lc0' || !validBudget(request.budgetMs))) throw new Error('Invalid Leela search time');
   try {
     const position = Chess.fromSetup(parseFen(request.initialFen).unwrap()).unwrap();
     for (const uci of request.moves) {
@@ -37,7 +46,7 @@ export function validateRequest(request) {
   return request;
 }
 // Chessops/PGN Viewer stores castling king-to-rook (e1h1/e1a1).
-// Both engines run standard UCI and need king-to-destination (e1g1/e1c1).
+// Standard UCI history uses king-to-destination (e1g1/e1c1).
 export function enginePosition(request) {
   const position = Chess.fromSetup(parseFen(request.initialFen).unwrap()).unwrap();
   const moves = request.moves.map(uci => {
@@ -70,14 +79,14 @@ export function parseEngineInfo(line, turn = 'white') {
 // Only this class talks to subprocess stdin/stdout. Searches are serialized and
 // drained through bestmove before another position can own the output stream.
 export class UciProcess extends EventEmitter {
-  constructor(command, args = [], { startupTimeout = 180000, stopTimeout = 15000 } = {}) {
+  constructor(command, args = [], { startupTimeout = 180000, stopTimeout = 15000, cwd } = {}) {
     super();
     this.stopTimeout = stopTimeout;
     this.waiters = new Set();
     this.dead = false;
     this.trace = [];
     this.outputDiagnostics = [];
-    this.child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], shell: false, env: { ...process.env, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', PYTHONUNBUFFERED: '1' } });
+    this.child = spawn(command, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], shell: false, env: { ...process.env, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', PYTHONUNBUFFERED: '1' } });
     let buffer = '';
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
@@ -143,7 +152,7 @@ export class UciProcess extends EventEmitter {
 }
 
 export class EngineManager {
-  constructor(settings, emit, processFactory = (command, args) => new UciProcess(command, args), logFailure = () => {}) {
+  constructor(settings, emit, processFactory = (command, args, options) => new UciProcess(command, args, options), logFailure = () => {}) {
     this.settings = validateSettings(settings); this.emit = emit; this.processFactory = processFactory; this.logFailure = logFailure;
     this.sessions = new Map(); this.queues = new Map(); this.latest = new Map();
   }
@@ -162,17 +171,31 @@ export class EngineManager {
   }
   configuration() {
     const settings = this.settings;
-    return { ...settings, model: 'Maia 3 · 79M', stockfishAvailable: !!settings.stockfishPath && existsSync(settings.stockfishPath), maiaAvailable: !!settings.pythonPath && existsSync(settings.pythonPath) && !!settings.checkpointPath && existsSync(settings.checkpointPath) };
+    return { ...settings, model: 'Maia 3 · 79M',
+      stockfishAvailable: !!settings.stockfishPath && existsSync(settings.stockfishPath),
+      maiaAvailable: !!settings.pythonPath && existsSync(settings.pythonPath) && !!settings.checkpointPath && existsSync(settings.checkpointPath),
+      lc0Available: !!settings.lc0Path && existsSync(settings.lc0Path) && !!settings.lc0WeightsPath && existsSync(settings.lc0WeightsPath),
+    };
   }
   session(engine) {
     let session = this.sessions.get(engine);
     if (session && !session.dead) return session;
     const s = this.settings;
-    const paths = engine === 'stockfish' ? [s.stockfishPath] : [s.pythonPath, s.checkpointPath];
-    if (paths.some(path => !path || !existsSync(path))) throw new Error(engine === 'stockfish' ? 'Stockfish is not configured. See the local engine installation instructions.' : 'Maia is not configured. See the local engine installation instructions.');
-    // External Python cannot read Electron's virtual app.asar filesystem.
-    const bridgePath = fileURLToPath(new URL('./maia_bridge.py', import.meta.url)).replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
-    session = this.processFactory(engine === 'stockfish' ? s.stockfishPath : s.pythonPath, engine === 'stockfish' ? [] : [bridgePath, '--checkpoint-path', s.checkpointPath, '--device', s.device, '--threads', String(s.threads)]);
+    const config = this.configuration();
+    const label = { stockfish: 'Stockfish', maia: 'Maia', lc0: 'Leela' }[engine];
+    if (!config[engine + 'Available']) throw new Error(`${label} is not configured. See the local engine installation instructions.`);
+    if (engine === 'stockfish') {
+      session = this.processFactory(s.stockfishPath, []);
+    } else if (engine === 'lc0') {
+      const command = resolve(s.lc0Path);
+      const args = ['--weights=' + resolve(s.lc0WeightsPath)];
+      if (s.lc0Backend) args.push('--backend=' + s.lc0Backend);
+      session = this.processFactory(command, args, { cwd: dirname(command) });
+    } else {
+      // External Python cannot read Electron's virtual app.asar filesystem.
+      const bridgePath = fileURLToPath(new URL('./maia_bridge.py', import.meta.url)).replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
+      session = this.processFactory(s.pythonPath, [bridgePath, '--checkpoint-path', s.checkpointPath, '--device', s.device, '--threads', String(s.threads)]);
+    }
     session.on('failure', error => {
       const request = session.active;
       if (!session.intentionalClose) this.logFailure({ engine, pid: session.child.pid, exitCode: error.exitCode, signal: error.signal, message: error.message, stderr: error.stderr, trace: error.trace, request });
@@ -198,11 +221,10 @@ export class EngineManager {
         if (request.engine === 'stockfish') {
           session.send(`setoption name Threads value ${this.settings.threads}`);
           session.send(`setoption name Hash value ${this.settings.hash}`);
-          session.send(`setoption name MultiPV value ${request.lines}`);
-        } else {
+        } else if (request.engine === 'maia') {
           session.send(`setoption name Elo value ${request.rating}`);
-          session.send(`setoption name MultiPV value ${request.lines}`);
         }
+        session.send(`setoption name MultiPV value ${request.lines}`);
         session.send(enginePosition(request));
         const receive = line => {
           if (this.latest.get(request.engine) !== request.id) return;
@@ -211,12 +233,15 @@ export class EngineManager {
         };
         session.on('line', receive);
         this.emit({ id: request.id, engine: request.engine, status: 'analyzing' });
-        const done = session.wait(line => line.startsWith('bestmove '), request.engine === 'maia' ? 180000 : this.settings.budget + 15000);
+        const budget = request.engine === 'lc0' ? request.budgetMs ?? this.settings.lc0Budget : this.settings.budget;
+        const startupAllowance = request.engine === 'lc0' && !session.searched ? 60000 : 15000;
+        const done = session.wait(line => line.startsWith('bestmove '), request.engine === 'maia' ? 180000 : budget + startupAllowance);
         session.searching = true;
         session.stopRequested = false;
-        session.send(request.engine === 'stockfish' ? `go movetime ${this.settings.budget}` : 'go nodes 1');
+        session.send(request.engine === 'maia' ? 'go nodes 1' : `go movetime ${budget}`);
         let bestMoveLine;
         try { bestMoveLine = await done; } finally { session.searching = false; session.off('line', receive); }
+        session.searched = true;
         const bestMove = bestMoveLine.split(/\s+/)[1];
         this.finish(request, { status: 'complete', ...(movePattern.test(bestMove) ? { bestMove } : {}) });
       } catch (error) {
@@ -228,7 +253,7 @@ export class EngineManager {
     return { id: request.id };
   }
   stop(engine, id) {
-    if (!['stockfish', 'maia'].includes(engine)) throw new Error('Invalid engine');
+    if (!engineNames.includes(engine)) throw new Error('Invalid engine');
     if (id !== undefined && this.latest.get(engine) !== id) return;
     this.latest.delete(engine);
     const session = this.sessions.get(engine);

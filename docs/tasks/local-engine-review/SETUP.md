@@ -1,6 +1,6 @@
 # Local engine setup
 
-A fresh checkout does **not** include Stockfish, Maia, Python environments, models, or a machine-specific engine profile. Install them on each machine using the steps below. `.local-engines/` is ignored by Git and excluded from installers. Engines are optional and default off in review.
+A fresh checkout requires a local installation of the engines you want to use. `.local-engines/` is ignored by Git and excluded from installers. Stockfish, Maia, and Leela Chess Zero are optional and default off in review.
 
 ## Choose the run mode
 
@@ -112,7 +112,11 @@ Allow several hundred MB for weights plus the Python/PyTorch environment and wor
 
 The pinned [Maia code](https://github.com/CSSLab/maia3/tree/1e13597c42d4858b7cfd7cfdae01e297263364b2) is AGPL-3.0. The [weights repository](https://huggingface.co/UofTCSSLab/Maia3-79M/tree/a107d6ceb7b298cb04ae1da4edffe2939858b894) does not declare a separate license in its model-card metadata; verify redistribution terms with upstream before bundling.
 
-## 4. Create the local engine profile
+## 4. Install Leela Chess Zero (Lc0)
+
+Download a stable build for your platform and hardware from the [official Lc0 releases](https://github.com/LeelaChessZero/lc0/releases). Install the whole distribution under `.local-engines/lc0/` and keep any bundled runtime libraries beside the executable. Download a compatible network from the [Leela networks list](https://lczero.org/play/networks/bestnets/) and keep the weights compressed. The Windows CUDA 12 build of Lc0 v0.32.1 and the BT4-it332 weights were verified on an RTX 3090.
+
+## 5. Create the local engine profile
 
 Create `.local-engines/engines.json` as UTF-8 **without a BOM**, using absolute paths for your machine. Do not put shell quotes inside path values. `~`, environment variables such as `%USERPROFILE%`, and relative paths are not expanded by the engine manager.
 
@@ -148,7 +152,18 @@ Forward slashes work in Windows JSON paths; backslashes must be escaped as `\\`.
 
 For development, launch `npm run dev`. To run the production renderer locally, use `npm run build` followed by `npm start`. Both can use this checkout profile unless a valid user-data profile already exists.
 
-## 5. Configure a packaged production app
+Add these fields to the profile used by the app to enable Leela. The example uses the Windows CUDA setup. An empty `lc0Backend` lets the installed Lc0 build choose its default backend. `lc0Budget` is the default search time in milliseconds.
+
+```json
+{
+  "lc0Path": "C:/Users/you/dev/chess-games-db/.local-engines/lc0/lc0.exe",
+  "lc0WeightsPath": "C:/Users/you/dev/chess-games-db/.local-engines/lc0/networks/BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz",
+  "lc0Backend": "cuda-fp16",
+  "lc0Budget": 3000
+}
+```
+
+## 6. Configure a packaged production app
 
 Build on the target OS with `npm run dist:dir` or `npm run dist`; output is under `release/`. Launch the resulting app once, then fully quit it (on macOS, **Cmd+Q**, not just closing its window). Create `engines.json` in its user-data directory by copying your tested checkout profile:
 
@@ -173,11 +188,11 @@ Copy-Item .local-engines/engines.json "$env:APPDATA/chess-books-explorer/engines
 
 These defaults also apply to `npm run dev` and `npm start`, so the copied profile will take precedence in those modes too. To return to the checkout profile, quit the app and rename or remove the user-data `engines.json`.
 
-Keep engines, the Python environment, and model cache at the absolute paths in the profile. For use independent of a checkout, install them in a persistent user-owned directory outside the app bundle/install directory, using the same installation steps with that directory in place of `.local-engines/`, and update all three paths. Do not move a populated virtual environment; recreate it at its final location. Do not place engines or weights inside `app.asar`. A new computer needs its own installation and profile; the installer does not provision them.
+Keep engines, the Python environment, and model cache at the absolute paths in the profile. For use independent of a checkout, install them in a persistent user-owned directory outside the app bundle/install directory and update the paths. Recreate a populated virtual environment at its final location. A new computer needs its own installation and profile.
 
-Restart the app, open a game, and enable **Stockfish** and **Maia** in the toolbar. Expect Stockfish evaluation/lines and Maia move probabilities. Initial Maia loading can take longer than subsequent predictions.
+Restart the app, open a game, and enable the engines in the toolbar. Stockfish and Leela show scored lines and Maia shows move probabilities. The neural networks may take longer to load on the first request.
 
-## 6. Verify the installation
+## 7. Verify the installation
 
 The CLI check works with either profile path and does not need a graphical session:
 
@@ -185,7 +200,7 @@ The CLI check works with either profile path and does not need a graphical sessi
 npm run engines:verify -- .local-engines/engines.json
 ```
 
-It verifies Stockfish output, Maia policy legality/probabilities, cold/warm latency, checkpoint checksum, selected device, and child-process cleanup. It downloads nothing.
+It verifies Stockfish output, Maia policy legality and probabilities, and legal Leela lines when configured, as well as latency and subprocess cleanup. It downloads nothing.
 
 For an opt-in Electron integration test with the real engines, use a graphical desktop session. macOS:
 
@@ -207,13 +222,13 @@ Real-engine CLI and unpackaged Electron verification have passed on macOS and Wi
 
 ## Resources and recovery
 
-Start with 4 Stockfish threads (or fewer on small machines), 256 MB hash, and a 3-second analysis budget. Change these in the JSON profile and restart the app. The largest Maia model stays loaded between predictions; disabling Maia stops new predictions, while closing review stops active work. Closing the window/app releases both engine processes. Restart the app after changing technical configuration.
+Start with 4 Stockfish threads (or fewer on small machines), 256 MB hash, and a 3-second analysis budget. Change these in the JSON profile and restart the app. Neural weights stay loaded between searches. Closing the window or app releases the engine processes.
 
 Missing executable/checkpoint errors direct you to the local installation instructions. Install/cache assets before enabling engines. A crash or timeout leaves the book review usable; toggle the engine off/on to restart it. Review and automated tests require no online services. `.local-engines/`, virtual environments, weight files, and generated reports are ignored by Git.
 
 ## Review preferences
 
-The review toolbar has three controls: **Game review settings** (gear icon), **Stockfish**, and **Maia**. Game review settings contains Flip board (using the Lichess icon), independent line visibility, line counts (1/3/5) and arrows for each engine, plus the evaluation bar, book annotations, and Maia rating. These preferences are remembered locally. Turning either engine off/on preserves them; the evaluation bar disappears with Stockfish when it is off. Technical paths, memory, threads, device, and time budget are intentionally outside this panel.
+Use **Stockfish**, **Maia**, and **Leela** in the review toolbar to run the engines independently or together. **Game review settings** remembers each engine’s line count (1, 3, or 5), line visibility, and arrows, plus Maia’s rating and Leela’s search time. The evaluation bar uses the preferred engine when enabled, or the other active scored engine (Stockfish or Leela). The setup file holds executable and network paths, hardware options, and default search budgets.
 
 ## Engine failure logs
 

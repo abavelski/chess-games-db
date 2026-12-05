@@ -37,7 +37,7 @@ export function commentText(comment, keepBoardAnnotations = false) {
     switch (kind.toLowerCase()) {
       case 'pre': case 'post': return value;
       case 'cal': case 'csl': return keepBoardAnnotations ? tag.replace(/\s*,\s*/g, ',') : '';
-      case 'cbtext': case 't': case 'varcolor': case 'anno': return '';
+      case 'cbpersonal': case 'cbtext': case 't': case 'varcolor': case 'anno': return '';
       case 'clk': return keepBoardAnnotations ? tag : `Clock: ${value}`;
       case 'emt': return keepBoardAnnotations ? tag : `Time spent: ${value}`;
       case 'eval': return `Evaluation: ${value}`;
@@ -102,7 +102,7 @@ export function playPgnPass(position) {
   return true;
 }
 
-export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMoves = false } = {}) {
+export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMoves = false, readPersonalComment } = {}) {
   const game = parse(pgn);
   const tokens = [];
   let position = null;
@@ -116,7 +116,20 @@ export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMove
       if (text) tokens.push({ type: 'comment', text, depth });
     }
   };
-  comments(game.comments, 0);
+  const personalComments = new Map();
+  const sourceComments = (list, path) => {
+    if (!readPersonalComment || path === null) return list;
+    const personal = [];
+    const source = list?.filter(comment => {
+      const text = readPersonalComment(comment);
+      if (text === undefined) return true;
+      personal.push(text);
+      return false;
+    });
+    if (personal.some(Boolean)) personalComments.set(path, personal.join('\n\n'));
+    return source;
+  };
+  comments(sourceComments(game.comments, ''), 0);
   const tasks = game.moves.children.length ? [{ type: 'line', node: game.moves.children[0],
     alternatives: game.moves.children.slice(1), ordinal: 0, position, path: '', ply: position ? (position.fullmoves - 1) * 2 + (position.turn === 'black' ? 1 : 0) : 0, depth: 0 }] : [];
   while (tasks.length) {
@@ -152,7 +165,7 @@ export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMove
     });
     comments(node.data.startingComments?.map(extractMarkers), depth);
     const evaluations = [];
-    const after = (node.data.comments || []).map(comment => extractMarkers(comment).replace(
+    const after = (sourceComments(node.data.comments, nextPath) || []).map(comment => extractMarkers(comment).replace(
       /\[%eval\s+([+-]?(?:\d+(?:\.\d+)?|#-?\d+))(?:\s*[,/]\s*(\d+))?\s*\]/gi,
       (_tag, value, searchDepth) => {
         const number = Number(value);
@@ -173,7 +186,7 @@ export function reviewPgn(pgn, ordinalPaths = false, { onPosition, allowNullMove
       tasks.push({ type: 'variation-start', depth: depth + 1 });
     }
   }
-  return { tokens, headers: [...game.headers], displayPgn: displayPgn(game), positionError };
+  return { tokens, headers: [...game.headers], displayPgn: displayPgn(game), positionError, personalComments };
 }
 
 export function extendReviewPosition(pgn, selectedPath, continuation) {

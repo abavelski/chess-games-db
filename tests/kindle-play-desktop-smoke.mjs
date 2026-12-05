@@ -102,7 +102,7 @@ async function smoke() {
       if(records.total!==3)throw Error('Expected one study per game');
       const row=records.rows.find(r=>r.white_elo===1500);
       if(!row||row.revision!==2||row.result!=='*')throw Error('Black study metadata/revision');
-      [...document.querySelectorAll('.study-list button')].find(b=>b.textContent===row.title).click();
+      [...document.querySelectorAll('.study-list button')].find(b=>b.getAttribute('aria-label')===row.title).click();
       await kindleWait(()=>document.querySelector('[aria-label="Study title"]'));
       window.kindleStudyId=row.id;
     })()`);

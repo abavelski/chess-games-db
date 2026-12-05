@@ -16,6 +16,41 @@ test('settings and requests reject invalid values and protocol injection', () =>
   assert.throws(() => validateSettings({ pythonPath: 'python\nquit' }));
   assert.throws(() => validateRequest({ ...request('1'), moves: ['e2e4\nquit'] }));
   assert.throws(() => validateRequest({ ...request('1'), rating: 599 }));
+  assert.throws(() => validateSettings({ lc0WeightsPath: 'network\nquit' }));
+  assert.throws(() => validateSettings({ lc0Backend: 'cuda-fp16 --weights=x' }));
+  assert.throws(() => validateRequest({ ...request('1'), engine: 'lc0', budgetMs: 99 }));
+});
+
+test('Leela uses a separate UCI session, weights, backend, and timed MultiPV search', async () => {
+  const weights = fileURLToPath(new URL('./fixtures/fake-uci.mjs', import.meta.url));
+  const events = [];
+  const started = [];
+  const manager = new EngineManager({
+    stockfishPath: process.execPath, lc0Path: process.execPath, lc0WeightsPath: weights, lc0Backend: 'cuda-fp16',
+  }, event => events.push(event), (_command, args) => {
+    started.push(args);
+    return fake();
+  });
+  try {
+    assert.equal(manager.configuration().lc0Available, true);
+    manager.analyze(request('stockfish'));
+    manager.analyze({ ...request('leela'), engine: 'lc0', lines: 5, budgetMs: 1000 });
+    await Promise.all(manager.queues.values());
+    assert.deepEqual(started, [[], ['--weights=' + weights, '--backend=cuda-fp16']]);
+    const leela = manager.sessions.get('lc0');
+    const commands = leela.trace.filter(entry => entry.stream === 'stdin').map(entry => entry.text);
+    assert.ok(commands.includes('setoption name MultiPV value 5'));
+    assert.ok(commands.includes('go movetime 1000'));
+    assert.ok(!commands.some(command => command.startsWith('setoption name Elo')));
+    assert.ok(events.some(event => event.id === 'leela' && event.rank === 5));
+    for (const id of ['stockfish', 'leela']) {
+      assert.equal(events.filter(event => event.id === id).at(-1).status, 'complete');
+    }
+    manager.analyze({ ...request('cancelled'), engine: 'lc0' });
+    manager.stop('lc0', 'cancelled');
+    await manager.queues.get('lc0');
+    assert.ok(!events.some(event => event.id === 'cancelled'));
+  } finally { manager.close(); }
 });
 test('UCI scores normalize to White, retaining mate and bounds', () => {
   assert.deepEqual(parseEngineInfo('info depth 20 multipv 2 score cp 32 lowerbound pv e7e5 g1f3', 'black'), { rank: 2, depth: 20, score: { type: 'cp', value: -32, bound: 'upperbound' }, moves: ['e7e5', 'g1f3'] });

@@ -1,8 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseStudy, serializeStudy } from '../lib/personal-studies/pgn.mjs';
-import { annotation, setComment, setNags, drawings, setDrawings } from '../lib/personal-studies/annotations.mjs';
+import { annotation, setComment, setNags, drawings, setDrawings, readPersonalComment, setPersonalComment } from '../lib/personal-studies/annotations.mjs';
 import { deleteMove } from '../lib/personal-studies/edits.mjs';
+import { ordinalPathPart, reviewPgn } from '../src/pgn.mjs';
+
+test('personal comments round-trip beside the original annotations and identify duplicate variations', () => {
+  const tree = parseStudy('{Author root} 1. e4 {Author [%unknown keep] [%cal Ge2e4]} (1. e4 {Duplicate}) *');
+  const [mainline, variation] = tree.game.moves.children;
+  setPersonalComment(tree, 'root', 'My root ');
+  setPersonalComment(tree, mainline.id, 'My {idea} in København');
+  setPersonalComment(tree, variation.id, 'Other line');
+  setDrawings(tree, mainline.id, [{ brush: 'red', orig: 'e4' }]);
+  const pgn = serializeStudy(tree);
+  const model = reviewPgn(pgn, true, { readPersonalComment });
+  assert.deepEqual([...model.personalComments], [
+    ['', 'My root '],
+    [ordinalPathPart(0), 'My {idea} in København'],
+    [ordinalPathPart(1), 'Other line'],
+  ]);
+  assert.deepEqual(model.tokens.filter(token => token.type === 'comment').map(token => token.text), ['Author root', 'Author unknown: keep', 'Duplicate']);
+  const restored = parseStudy(pgn);
+  const restoredMainline = restored.game.moves.children[0].id;
+  setComment(restored, restoredMainline, 'Edited author comment');
+  assert.equal(reviewPgn(serializeStudy(restored), true, { readPersonalComment }).personalComments.get(ordinalPathPart(0)), 'My {idea} in København');
+  setPersonalComment(restored, restoredMainline, '');
+  const updated = serializeStudy(restored);
+  assert.ok(!reviewPgn(updated, true, { readPersonalComment }).personalComments.has(ordinalPathPart(0)));
+  assert.match(updated, /Edited author comment/);
+  assert.match(updated, /\[%unknown keep\]/);
+  assert.match(updated, /\[%csl Re4\]/);
+});
 test('Unicode and literal braces, root notes, glyphs and unknown directives survive edits',()=>{
  let tree=parseStudy('{Root [%unknown root]} 1. e4 {Old [%cal Ge2e4] [%eval 0.3]} (1. d4 {Sibling} d5) e5 *');
  const e4=tree.game.moves.children[0].id,d4=tree.game.moves.children[1].id;

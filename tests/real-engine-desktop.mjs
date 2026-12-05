@@ -19,7 +19,12 @@ writeFileSync(join(temporary, 'archive.json'), JSON.stringify({ path }));
 writeFileSync(join(temporary, 'engines.json'), JSON.stringify(settings));
 const errors = [];
 app.on('browser-window-created', (_event, window) => {
-  window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+  window.webContents.on('console-message', event => {
+    if (event.level === 'error') {
+      errors.push(event.message);
+      console.error(event.message);
+    }
+  });
   window.webContents.on('preload-error', (_event, _path, error) => errors.push(error.message));
 });
 async function smoke() {
@@ -27,14 +32,16 @@ async function smoke() {
   const timeout = setTimeout(() => { console.error('Real engine desktop timeout'); app.exit(1); }, 240000);
   try {
     const created = once(app, 'browser-window-created'); await import('../electron/main.mjs'); const [, window] = await created;
+    window.webContents.setBackgroundThrottling(false);
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_details, callback) => callback({ cancel: true }));
-    await once(window.webContents, 'did-finish-load');
+    await window.webContents.executeJavaScript('document.readyState');
     const result = await window.webContents.executeJavaScript(`(async () => {
-      const wait = async predicate => { const end = Date.now() + 180000; while (!predicate()) { const error = document.querySelector('.engine-error'); if (error) throw new Error(error.textContent); if (Date.now() > end) throw new Error('Timed out: ' + predicate); await new Promise(r => setTimeout(r, 30)); } };
-      const button = text => [...document.querySelectorAll('button')].find(b => b.textContent === text || b.getAttribute('aria-label') === text);
+      const wait = async (predicate, timeout = 180000) => { const end = Date.now() + timeout; while (!predicate()) { const error = document.querySelector('.engine-error'); if (error) throw new Error(error.textContent); if (Date.now() > end) throw new Error('Timed out: ' + predicate + ' · ' + document.body.innerText.slice(0, 350)); await new Promise(r => setTimeout(r, 30)); } };
+      const button = text => [...document.querySelectorAll('.review-shell button')]
+        .find(b => b.textContent === text || b.getAttribute('aria-label') === text);
       window.realWait = wait; window.realButton = button;
-      await wait(() => document.querySelector('.result-item'));
-      document.querySelector('.result-item').click(); await wait(() => document.querySelector('.review-shell cg-board'));
+      await wait(() => document.querySelector('.result-item:not(:disabled)'), 15000);
+      document.querySelector('.result-item').click(); await wait(() => document.querySelector('.review-shell cg-board'), 15000);
       const start = performance.now();
       window.chessEngine.onUpdate(event => { if (event.device) window.realDevice = event.device; });
       button('Game review settings').click(); await wait(() => document.querySelector('dialog[open]'));
@@ -49,13 +56,26 @@ async function smoke() {
       const elapsedMs = Math.round(performance.now() - start);
       const evaluation = document.querySelector('.evaluation-bar').getAttribute('aria-label');
       const candidates = document.querySelector('.maia-candidates').textContent;
+      const { lc0Available } = await window.chessEngine.settings();
+      let leela = false;
+      if (${!!(settings.lc0Path || settings.lc0WeightsPath)}) {
+        if (!lc0Available) throw new Error('Configured Leela executable or weights are missing');
+        button('Leela').click();
+        await wait(() => document.querySelector('.leela-analysis .engine-status')?.textContent.includes('complete'));
+        if (document.querySelectorAll('.leela-analysis .engine-line').length !== 3) throw new Error('Missing real Leela lines');
+        await wait(() => document.querySelector('svg.cg-shapes line[stroke="#2775ae"]'));
+        leela = true;
+      }
       button('Piece mode').click(); await wait(() => document.querySelector('.piece-mode[open]'));
       await wait(() => document.querySelector('.stockfish-analysis .engine-status').textContent.includes('paused'));
+      if (leela) await wait(() => document.querySelector('.leela-analysis .engine-status').textContent.includes('paused'));
       button('Return to review').click(); await wait(() => !document.querySelector('.piece-mode'));
       await wait(() => document.querySelector('.maia-analysis .engine-status').textContent.includes('complete'));
       button('Stockfish').click(); button('Maia').click();
-      return { elapsedMs, device, evaluation, candidates };
+      if (leela) button('Leela').click();
+      return { elapsedMs, device, evaluation, candidates, leela };
     })()`);
+    console.log('Real desktop engine output verified:', JSON.stringify(result));
     const clickSquare = async square => {
       const point = await window.webContents.executeJavaScript(`(() => { const r = document.querySelector('.review-board cg-board').getBoundingClientRect(); return { x: Math.round(r.left + ('${square}'.charCodeAt(0)-97+.5)*r.width/8), y: Math.round(r.top+(8-Number('${square}'[1])+.5)*r.height/8) }; })()`);
       window.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point });
@@ -63,11 +83,14 @@ async function smoke() {
       await new Promise(resolve => setTimeout(resolve, 80));
     };
     await clickSquare('e2'); await clickSquare('e4');
-    await window.webContents.executeJavaScript(`(async () => { await window.realWait(() => document.querySelector('.analysis-branch')?.textContent.includes('e4')); })()`);
+    await window.webContents.executeJavaScript(`(async () => {
+      await window.realWait(() => document.querySelector('.review-move[aria-current="step"]')?.textContent.includes('e4'), 10000);
+    })()`);
     await clickSquare('e7'); await clickSquare('e5');
     await window.webContents.executeJavaScript(`(async () => {
-      await window.realWait(() => document.querySelector('.analysis-branch')?.textContent.includes('e4 e5'));
-      window.realButton('Return to game position').click(); await window.realWait(() => !document.querySelector('.analysis-branch'));
+      await window.realWait(() => document.querySelector('.review-move[aria-current="step"]')?.textContent.includes('e5'), 10000);
+      window.realButton('First position').click();
+      await window.realWait(() => !document.querySelector('.review-move[aria-current="step"]'), 10000);
       document.querySelector('.review-header-actions > button:last-child').click(); await window.realWait(() => !document.querySelector('.review-shell'));
     })()`);
     await window.webContents.executeJavaScript(`(async () => {
@@ -83,7 +106,7 @@ async function smoke() {
       }
     })()`);
     assert.deepEqual(errors, []); assert.equal(hash(), original);
-    console.log('Real engine desktop passed (HTTP blocked; both colors and castling wings):', JSON.stringify(result));
+    console.log('Real engine desktop passed (HTTP blocked; both colors and castling wings).');
   } catch (error) { console.error(error); code = 1; }
   finally { clearTimeout(timeout); finishDesktopTest(app, code); }
 }
