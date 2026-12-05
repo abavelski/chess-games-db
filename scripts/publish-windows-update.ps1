@@ -3,12 +3,14 @@ param(
     [string]$ShareDirectory = 'Z:\ChessExplorer\updates',
     [switch]$SkipBuild,
     [string[]]$DatabasePaths = @(),
+    [string]$EndgamesPath,
     [string]$PythonPath = 'python.exe'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
+if ($EndgamesPath -and $DatabasePaths.Count -gt 0) { throw 'Publish Endgames separately from legacy Games archives.' }
 Push-Location $repo
 try {
     if (-not $SkipBuild) {
@@ -31,7 +33,7 @@ try {
     $dataPending = Join-Path $share "data-$id.partial"
     try {
         $databases = @()
-        if ($DatabasePaths.Count -gt 0) {
+        if ($DatabasePaths.Count -gt 0 -or $EndgamesPath) {
             $names = @{}
             $null = New-Item -ItemType Directory -Path $dataStage
             foreach ($path in $DatabasePaths) {
@@ -45,6 +47,15 @@ try {
                 & $PythonPath -I (Join-Path $PSScriptRoot 'windows-release-data.py') snapshot $source $snapshot
                 if ($LASTEXITCODE -ne 0) { throw "Database snapshot failed: $source" }
                 $databases += @{ name = $name; file = "data-$id/$name"; sha256 = (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash }
+            }
+            if ($EndgamesPath) {
+                $name = 'endgames.sqlite3'
+                if ($names.ContainsKey($name)) { throw "Duplicate database filename: $name" }
+                $source = (Resolve-Path -LiteralPath $EndgamesPath).Path
+                $snapshot = Join-Path $dataStage $name
+                & $PythonPath -I (Join-Path $PSScriptRoot 'windows-release-data.py') snapshot $source $snapshot --kind endgames
+                if ($LASTEXITCODE -ne 0) { throw "Endgames snapshot failed: $source" }
+                $databases += @{ name = $name; kind = 'endgames'; file = "data-$id/$name"; sha256 = (Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash }
             }
             $null = New-Item -ItemType Directory -Path $dataPending
             foreach ($database in $databases) {
@@ -62,6 +73,7 @@ try {
         [IO.File]::Move($pending, (Join-Path $share "app-$id.zip"))
         $manifest = @{ id = $id; version = $version; archive = "app-$id.zip"; sha256 = $hash }
         if ($databases.Count -gt 0) { $manifest.databases = @($databases) }
+        if ($EndgamesPath) { $manifest.promptForDatabases = $true }
         # Publish helpers before the manifest, including on the first publication.
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'windows-release-data.py') -Destination (Join-Path $share 'windows-release-data.py') -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'update-windows-app.ps1') -Destination (Join-Path $share 'Update-App.ps1') -Force
@@ -69,11 +81,11 @@ try {
         [IO.File]::WriteAllText($manifestTemp, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
         # Readers see either the old complete release or the new complete release.
         $latest = Join-Path $share 'latest.json'
-        if (Test-Path -LiteralPath $latest) { [IO.File]::Replace($manifestTemp, $latest, "$manifestTemp.previous") }
+        if (Test-Path -LiteralPath $latest) { [IO.File]::Replace($manifestTemp, $latest, [NullString]::Value) }
         else { [IO.File]::Move($manifestTemp, $latest) }
         Write-Host "Published app $version ($id) to $share"
     } finally {
-        foreach ($file in @($zip, $pending, $manifestTemp, "$manifestTemp.previous")) {
+        foreach ($file in @($zip, $pending, $manifestTemp)) {
             if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
         }
         foreach ($directory in @($dataStage, $dataPending)) {

@@ -42,6 +42,12 @@ try {
   const [, window] = await created;
   await once(window.webContents, 'did-finish-load');
   assert.ok(window.webContents.getURL().includes('app.asar'), 'Load the shipped UI');
+  if (process.env.VITE_HIDE_MENU === 'studies,maia') {
+    const menu = await window.webContents.executeJavaScript(
+      'Array.from(document.querySelectorAll(".workspace-navigation button"), button => button.textContent)'
+    );
+    assert.deepEqual(menu, ['Games', 'Openings', 'Endgames']);
+  }
   const result = await window.webContents.executeJavaScript(`(async () => {
     const wait = async condition => {
       const deadline = Date.now() + 5000;

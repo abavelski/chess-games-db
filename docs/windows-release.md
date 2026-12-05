@@ -32,34 +32,19 @@ Hardware selection follows [PyTorch's 2.11 support matrix](https://dev-discuss.p
 
 ### Games, Openings and Endgames release
 
-To build and publish the portable app with the My Studies and Maia workspaces hidden, run this on the development PC:
+The release shows **Games** (including Game Review), **Openings**, and **Endgames**. Run the following in PowerShell on the development PC. If PowerShell blocks local scripts, open a release shell with `powershell.exe -NoProfile -ExecutionPolicy Bypass` first.
 
 ```powershell
 $env:VITE_HIDE_MENU = 'studies,maia'
-try { & .\scripts\publish-windows-update.ps1 }
-finally { Remove-Item Env:VITE_HIDE_MENU }
+try {
+    & .\scripts\publish-windows-update.ps1 `
+        -EndgamesPath (Join-Path $env:APPDATA 'chess-books-explorer/endgames.sqlite3')
+} finally { Remove-Item Env:VITE_HIDE_MENU }
 ```
 
-Publish `data\opening-study\opening-library.sqlite3` separately as the single file inside `Z:\ChessExplorer\opening-library.zip`. Publish the database's `.sha256` file alongside the ZIP. The Openings library is separate from the two Games archives.
+On the receiving PC, close the app and any tools using Endgames. Copy `Z:\ChessExplorer\updates\Update.bat` beside `Start.bat`, then double-click the local copy. The script installs the app and asks whether to replace `%APPDATA%\chess-books-explorer\endgames.sqlite3`. Type **Y** or **Yes** to install the published collection, including its studies, attempts and favourites. Press Enter to skip the database. The update creates no backups. If an app replacement is interrupted, rerun `Update.bat` from the same folder to reinstall it from the share.
 
-On the receiving PC, close the app. Copy `Z:\ChessExplorer\updates\Update.bat` beside the existing `Start.bat`, then open PowerShell in that folder and run:
-
-```powershell
-.\Update.bat -NoBackup
-```
-
-This clears earlier app-update backups and removes the previous app after the new app is in place. Allow about 1 GB of temporary space for the app ZIP and its extracted files. If you have old game archive backups from a prior database update, delete the files named `<database filename>.before-update-<id>` beside your active game archives to reclaim their space.
-
-Extract the library directly from `Z:` to a local folder outside `app` to avoid storing the ZIP on the receiving PC. Allow about 7.4 GB for the library. If you already have an older copy, remove it first to save space. For example:
-
-```powershell
-New-Item -ItemType Directory -Force 'C:\ChessExplorer\data' | Out-Null
-tar.exe -xf 'Z:\ChessExplorer\opening-library.zip' -C 'C:\ChessExplorer\data'
-```
-
-Launch `app\Annotated Games Explorer.exe`, then select **Openings → Open opening library** and choose the extracted `opening-library.sqlite3`. Use **Games** for your existing game archives and **Endgames** for the new workspace. The existing Stockfish setup can be used for Endgames practice.
-
-If this PC only uses Stockfish, you can remove the bootstrap bundle's `.runtime` folder to reclaim the space used by Maia, Python and their download cache. Launch the app EXE directly afterward because `Start.bat` runs the bootstrap and recreates that runtime. Keep the `stockfish` folder and the current engine profile. If `%APPDATA%\chess-books-explorer\engines.json.before-bundle` exists, that file is an old engine-profile backup.
+Endgames updates require Python 3.10+ with SQLite. The updater uses the bundle's Python when available, or `python.exe` on PATH. Use `Update.bat -PythonPath 'C:\path\python.exe'` to select another Python.
 
 ### App plus both existing position indexes, preserving study work
 

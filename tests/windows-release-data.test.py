@@ -186,6 +186,83 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(query(output, 'SELECT white FROM games WHERE id=101'), [('WAL player',)])
 
     @unittest.skipUnless(os.name == 'nt', 'Windows PowerShell integration')
+    def test_interactive_release_defaults_to_no_and_updates_without_backups(self):
+        import shutil
+        import sys
+
+        scripts = self.root / 'scripts'
+        scripts.mkdir()
+        for name in ('publish-windows-update.ps1', 'update-windows-app.ps1', 'windows-release-data.py', 'Update.bat'):
+            shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+        (self.root / 'package.json').write_text('{"version":"test"}')
+        package = self.root / 'release/win-unpacked'
+        for folder, version in ((package, 'new'), (self.app, 'old')):
+            (folder / 'resources').mkdir(parents=True)
+            (folder / 'Annotated Games Explorer.exe').write_text(version)
+            (folder / 'resources/app.asar').write_text(version)
+
+        profile = self.root / 'chess-books-explorer'
+        profile.mkdir()
+        endgames = self.root / 'endgames-source.sqlite3'
+        local_endgames = profile / 'endgames.sqlite3'
+        for path, version in ((endgames, 4), (local_endgames, 2)):
+            with writable(path) as db:
+                db.execute('PRAGMA application_id=1162757191')
+                db.execute(f'PRAGMA user_version={version}')
+                tables = ('attempts', 'attempt_moves', 'attempt_annotations', 'attempt_studies',
+                          'attempt_tags', 'attempt_favourites')
+                for table in tables[:version + 2]:
+                    db.execute(f'CREATE TABLE {table}(title TEXT)')
+        share = self.root / 'updates'
+        local_openings = self.root / 'local-opening.sqlite3'
+        local_openings.write_bytes(b'existing opening library')
+        env = dict(os.environ, APPDATA=str(self.root))
+
+        def run(script, *args, answers='', success=True):
+            result = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                     str(script), *map(str, args)], input=answers, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+            return result.stdout + result.stderr
+
+        run(scripts / 'publish-windows-update.ps1', '-SkipBuild', '-ShareDirectory', share,
+            '-EndgamesPath', endgames, '-PythonPath', sys.executable)
+        manifest = json.loads((share / 'latest.json').read_text())
+        self.assertEqual([item['name'] for item in manifest['databases']], ['endgames.sqlite3'])
+        updater = share / 'Update-App.ps1'
+        args = ('-InstallDirectory', self.app, '-ShareDirectory', share, '-PythonPath', sys.executable)
+        output = run(updater, *args, answers='\n')
+        self.assertIn('Update Endgames', output)
+        self.assertNotIn('Game Review', output)
+        self.assertNotIn('Opening Library', output)
+        self.assertEqual((self.app / 'Annotated Games Explorer.exe').read_text(), 'new')
+        self.assertEqual(query(local_endgames, 'PRAGMA user_version'), [(2,)])
+
+        run(updater, *args, answers='maybe\n')
+        self.assertEqual(query(local_endgames, 'PRAGMA user_version'), [(2,)])
+        run(updater, *args, '-CheckOnly', answers='yes\n')
+        self.assertEqual(query(local_endgames, 'PRAGMA user_version'), [(2,)])
+        run(updater, *args, answers='Y\n')
+        self.assertEqual(query(local_endgames, 'PRAGMA user_version'), [(4,)])
+        self.assertEqual(query(self.local, 'SELECT id FROM games'), [(1,), (2,)])
+        self.assertEqual(local_openings.read_bytes(), b'existing opening library')
+
+        journal = self.root / '.app-release-journal.json'
+        journal.write_text('legacy update journal')
+        output = run(updater, *args, success=False)
+        self.assertIn('Recover the previous database update', output)
+        self.assertEqual(journal.read_text(), 'legacy update journal')
+        journal.unlink()
+
+        pending = self.root / '.app-install-pending'
+        pending.touch()
+        shutil.rmtree(self.app)
+        run(updater, *args)
+        self.assertEqual((self.app / 'Annotated Games Explorer.exe').read_text(), 'new')
+        self.assertFalse(pending.exists())
+        self.assertFalse(list(self.root.rglob('*.before-update-*')))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows PowerShell integration')
     def test_publish_and_update_two_databases_via_powershell(self):
         import shutil
         import sys

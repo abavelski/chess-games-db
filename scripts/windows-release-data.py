@@ -9,12 +9,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import uuid
 
 
-def connect(path):
-    return sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
+def connect(path, immutable=False):
+    uri = Path(path).resolve().as_uri() + '?mode=ro'
+    if immutable:
+        uri += '&immutable=1'
+    return sqlite3.connect(uri, uri=True, timeout=5)
 
 
 def validate(db, indexed=False):
@@ -63,7 +67,21 @@ def has_favourites(db, schema='main'):
     return any(row[1] == 'favourite' for row in db.execute(f'PRAGMA {schema}.table_info(games)'))
 
 
-def snapshot(source, output):
+def validate_endgames(db, allow_previous=False):
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    if (db.execute('PRAGMA application_id').fetchone()[0] != 0x454e4447
+            or not (version == 4 or allow_previous and 1 <= version < 4)):
+        raise RuntimeError('Expected an Endgames database')
+    if (db.execute('PRAGMA quick_check').fetchall() != [('ok',)]
+            or db.execute('PRAGMA foreign_key_check').fetchone()):
+        raise RuntimeError('Endgames database integrity check failed')
+    tables = ['attempts', 'attempt_moves', 'attempt_annotations', 'attempt_studies',
+              'attempt_tags', 'attempt_favourites']
+    if not all(has_table(db, table) for table in tables[:version + 2]):
+        raise RuntimeError('Endgames database is missing tables')
+
+
+def snapshot(source, output, kind='games'):
     output = Path(output)
     # Exclusive creation prevents accidental replacement, including aliases.
     with output.open('xb'):
@@ -72,12 +90,15 @@ def snapshot(source, output):
         with closing(connect(source)) as src, closing(sqlite3.connect(output)) as dst:
             src.backup(dst)
             dst.execute('PRAGMA journal_mode=DELETE')
-            validate(dst, indexed=True)
-            # Study state belongs to each receiving PC, never to the publisher.
-            if has_favourites(dst):
-                dst.execute('UPDATE games SET favourite=0 WHERE favourite<>0')
-            if has_table(dst, 'game_personal_analysis'):
-                dst.execute('DELETE FROM game_personal_analysis')
+            if kind == 'endgames':
+                validate_endgames(dst)
+            else:
+                validate(dst, indexed=True)
+                # Game Review study state belongs to each receiving PC.
+                if has_favourites(dst):
+                    dst.execute('UPDATE games SET favourite=0 WHERE favourite<>0')
+                if has_table(dst, 'game_personal_analysis'):
+                    dst.execute('DELETE FROM game_personal_analysis')
             dst.commit()
     except BaseException:
         output.unlink(missing_ok=True)
@@ -88,7 +109,6 @@ def quiet(path):
     for suffix in ('-wal', '-shm', '-journal'):
         if Path(str(path) + suffix).exists():
             raise RuntimeError(f'Close all database connections before updating: {path}{suffix}')
-
 
 def stamp(path):
     info = Path(path).stat()
@@ -195,6 +215,60 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def install_endgames(source, target, expected_hash, check_only=False):
+    target = Path(target)
+    if not target.is_absolute() or target.is_symlink():
+        raise RuntimeError(f'Expected an absolute local Endgames path: {target}')
+    target = target.resolve()
+    if os.name == 'nt':
+        import ctypes
+        if ctypes.windll.kernel32.GetDriveTypeW(str(target.anchor)) == 4:
+            raise RuntimeError('Endgames must be installed on a local disk')
+    quiet(target)
+    exists = target.exists()
+    if exists and (not target.is_file() or target.stat().st_nlink > 1):
+        raise RuntimeError(f'Expected an Endgames file without hard links: {target}')
+    before = stamp(target) if exists else None
+    if not check_only:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    # Preflight for a first install can verify directly from the share.
+    if check_only and not target.parent.is_dir():
+        if sha256(source).lower() != expected_hash.lower():
+            raise RuntimeError('Endgames transfer checksum mismatch')
+        with closing(connect(source, immutable=True)) as db:
+            validate_endgames(db)
+        print('Endgames preflight passed.')
+        return
+    staged = target.with_name('.' + target.name + '.update-' + uuid.uuid4().hex)
+    try:
+        with staged.open('xb') as output, Path(source).open('rb') as incoming:
+            shutil.copyfileobj(incoming, output)
+        if sha256(staged).lower() != expected_hash.lower():
+            raise RuntimeError('Endgames transfer checksum mismatch')
+        with closing(connect(staged, immutable=True)) as db:
+            validate_endgames(db)
+        if exists:
+            with closing(connect(target, immutable=True)) as db:
+                validate_endgames(db, allow_previous=True)
+            with prevent_database_writers(target):
+                quiet(target)
+                if stamp(target) != before:
+                    raise RuntimeError(f'Endgames changed during preparation: {target}')
+        if check_only:
+            print('Endgames preflight passed.')
+            return
+        quiet(target)
+        if (stamp(target) if target.exists() else None) != before:
+            raise RuntimeError(f'Endgames changed during preparation: {target}')
+        # Windows replacement requires the destination lock to be closed.
+        if before is None and os.name == 'nt':
+            os.rename(staged, target)
+        else:
+            os.replace(staged, target)
+        print(f'Updated {target}', flush=True)
+    finally:
+        staged.unlink(missing_ok=True)
+
 def apply(plan_path, app, replacement, check_only=False):
     app, replacement = Path(app).resolve(), Path(replacement).resolve()
     journal = app.parent / ('.' + app.name + '-release-journal.json')
@@ -268,6 +342,12 @@ if __name__ == '__main__':
     snap = sub.add_parser('snapshot')
     snap.add_argument('source')
     snap.add_argument('output')
+    snap.add_argument('--kind', choices=('games', 'endgames'), default='games')
+    selected = sub.add_parser('install-endgames')
+    selected.add_argument('source')
+    selected.add_argument('target')
+    selected.add_argument('sha256')
+    selected.add_argument('--check-only', action='store_true')
     install = sub.add_parser('apply')
     install.add_argument('plan')
     install.add_argument('app')
@@ -277,7 +357,9 @@ if __name__ == '__main__':
     recovery.add_argument('journal')
     args = parser.parse_args()
     if args.command == 'snapshot':
-        snapshot(args.source, args.output)
+        snapshot(args.source, args.output, args.kind)
+    elif args.command == 'install-endgames':
+        install_endgames(args.source, args.target, args.sha256, args.check_only)
     elif args.command == 'recover':
         recover(args.journal)
     else:

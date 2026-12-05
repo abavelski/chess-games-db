@@ -25,6 +25,26 @@ function Find-Python {
     if (Test-Path -LiteralPath $bundled -PathType Leaf) { return $bundled }
     return 'python.exe'
 }
+function Select-Endgames($Release) {
+    $items = @($Release.databases)
+    if ($items.Count -ne 1 -or $items[0].kind -cne 'endgames' -or
+        $items[0].name -cne 'endgames.sqlite3' -or
+        $items[0].file -cne "data-$($Release.id)/endgames.sqlite3" -or
+        $items[0].sha256 -notmatch '^[A-Fa-f0-9]{64}$') {
+        throw 'Invalid Endgames manifest.'
+    }
+    Write-Host 'Update Endgames (replaces local studies, attempts and favourites)? [y/N] ' -NoNewline
+    if ([Console]::ReadLine() -match '^\s*y(es)?\s*$') { return $items[0] }
+}
+function Update-Endgames {
+    if (-not $endgames) { return }
+    $source = Join-Path $ShareDirectory $endgames.file
+    $target = Join-Path $env:APPDATA 'chess-books-explorer/endgames.sqlite3'
+    $arguments = @('-I', (Join-Path $PSScriptRoot 'windows-release-data.py'), 'install-endgames', $source, $target, $endgames.sha256)
+    if ($CheckOnly) { $arguments += '--check-only' }
+    & (Find-Python) @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Endgames update failed. See the error above and rerun the updater to retry.' }
+}
 function Remove-AppBackups {
     $namePattern = '^' + [regex]::Escape($leaf) + '\.before-update-[a-f0-9]{32}$'
     foreach ($directory in (Get-ChildItem -LiteralPath $parent -Directory -Force -Filter "$leaf.before-update-*")) {
@@ -38,18 +58,26 @@ function Remove-AppBackups {
 }
 try {
     $journal = Join-Path $parent ".$leaf-release-journal.json"
+    $installPending = Join-Path $parent ".$leaf-install-pending"
+    $latest = Join-Path $ShareDirectory 'latest.json'
     if (Test-Path -LiteralPath $journal) {
+        if (Test-Path -LiteralPath $latest -PathType Leaf) {
+            $published = Get-Content -LiteralPath $latest -Raw | ConvertFrom-Json
+            if ($published.PSObject.Properties['promptForDatabases'] -and $published.promptForDatabases -eq $true) {
+                throw "Recover the previous database update before installing this release. Keep $journal."
+            }
+        }
         if (Get-Process -Name 'Annotated Games Explorer' -ErrorAction SilentlyContinue) { throw 'Close Annotated Games Explorer before recovery.' }
         $helper = Join-Path $PSScriptRoot 'windows-release-data.py'
         & (Find-Python) -I $helper recover $journal
         if ($LASTEXITCODE -ne 0) { throw "Interrupted update needs recovery; keep $journal and all backups." }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $app $exe) -PathType Leaf) -or
-        -not (Test-Path -LiteralPath (Join-Path $app 'resources/app.asar') -PathType Leaf)) {
+    $repair = Test-Path -LiteralPath $installPending -PathType Leaf
+    if (-not $repair -and (-not (Test-Path -LiteralPath (Join-Path $app $exe) -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $app 'resources/app.asar') -PathType Leaf))) {
         throw 'InstallDirectory must be the portable app folder containing Annotated Games Explorer.exe and resources/app.asar.'
     }
     if (-not (Test-Path -LiteralPath $ShareDirectory -PathType Container)) { throw "Update share is unavailable: $ShareDirectory" }
-    $latest = Join-Path $ShareDirectory 'latest.json'
     if (-not (Test-Path -LiteralPath $latest)) { Write-Host 'No app update published yet.'; return }
     $release = Get-Content -LiteralPath $latest -Raw | ConvertFrom-Json
     if ($release.id -notmatch '^\d{8}-\d{6}-[a-f0-9]{32}$' -or
@@ -57,8 +85,16 @@ try {
         throw 'Invalid update manifest.'
     }
     $databases = @()
+    $endgames = $null
+    $interactive = $release.PSObject.Properties['promptForDatabases'] -and $release.promptForDatabases -eq $true
     $configHash = ''
-    if ($release.PSObject.Properties['databases']) {
+    if ($interactive) {
+        if (Get-Process -Name 'Annotated Games Explorer' -ErrorAction SilentlyContinue) { throw 'Close Annotated Games Explorer, then run the updater again.' }
+        $endgames = Select-Endgames $release
+        if ($endgames) {
+            Get-Command (Find-Python) -ErrorAction Stop | Out-Null
+        }
+    } elseif ($release.PSObject.Properties['databases']) {
         if ($NoBackup) { throw '-NoBackup requires an app-only release.' }
         $databases = @($release.databases)
         if (-not $DatabaseConfig) { $DatabaseConfig = Join-Path $parent 'database-updates.json' }
@@ -79,7 +115,7 @@ try {
             if ($target.StartsWith('\\')) { throw 'Receiving databases must be on a local disk, not a network share.' }
         }
     }
-    if ($NoBackup -and -not $CheckOnly) {
+    if ($NoBackup -and -not $interactive -and -not $CheckOnly) {
         if (Get-Process -Name 'Annotated Games Explorer' -ErrorAction SilentlyContinue) { throw 'Close Annotated Games Explorer, then run the updater again.' }
         Remove-AppBackups
     }
@@ -87,8 +123,10 @@ try {
     if (Test-Path -LiteralPath $receipt) {
         $installed = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
         $sameConfig = $databases.Count -eq 0 -or ($installed.PSObject.Properties['databaseConfigSha256'] -and $installed.databaseConfigSha256 -eq $configHash)
-        if (-not $CheckOnly -and $sameConfig -and $installed.id -eq $release.id -and $installed.sha256 -eq $release.sha256) {
-            Write-Host "Already up to date ($($release.version))."; return
+        if (-not $repair -and -not $CheckOnly -and $sameConfig -and $installed.id -eq $release.id -and $installed.sha256 -eq $release.sha256) {
+            Write-Host "App already up to date ($($release.version))."
+            Update-Endgames
+            return
         }
     }
     if (Get-Process -Name 'Annotated Games Explorer' -ErrorAction SilentlyContinue) { throw 'Close Annotated Games Explorer, then run the updater again.' }
@@ -125,14 +163,34 @@ try {
         if (-not $CheckOnly) { Write-Host "Installed app $($release.version) and databases with existing study work preserved." }
         return
     }
-    if ($CheckOnly) { Write-Host 'App preflight passed. Nothing replaced.'; return }
+    if ($CheckOnly) {
+        Write-Host 'App preflight passed.'
+        Update-Endgames
+        return
+    }
+    if ($interactive -or $NoBackup -or $repair) {
+        # A retry can reinstall from the share if the app swap is interrupted.
+        if (Test-Path -LiteralPath $app) {
+            $directory = Get-Item -LiteralPath $app -Force
+            if (-not $directory.PSIsContainer -or $directory.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+                (Resolve-Path -LiteralPath $app).Path -ne $app -or (Split-Path $app -Parent) -ne $parent) {
+                throw "Unexpected app directory: $app"
+            }
+        }
+        [IO.File]::WriteAllText($installPending, $release.id)
+        if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse -Force }
+        [IO.Directory]::Move($replacement, $app)
+        Remove-Item -LiteralPath $installPending -Force
+        Write-Host "Installed app $($release.version)."
+        Update-Endgames
+        return
+    }
     $backup = Join-Path $parent "$leaf.before-update-$([guid]::NewGuid().ToString('N'))"
     [IO.Directory]::Move($app, $backup)
     try { [IO.Directory]::Move($replacement, $app) }
     catch { [IO.Directory]::Move($backup, $app); throw }
     Write-Host "Installed app $($release.version). Start the app as usual."
-    if ($NoBackup) { Remove-AppBackups }
-    else { Write-Host "Previous app saved in: $backup" }
+    Write-Host "Previous app saved in: $backup"
 } finally {
     $lock.Dispose()
     if ($stage -and (Test-Path -LiteralPath $stage)) {
