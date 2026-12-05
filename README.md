@@ -20,9 +20,13 @@ See [local engine installation](docs/tasks/local-engine-review/SETUP.md), [imple
 
 Open **Endgames → New position** to paste a six-field FEN or compose a position with the piece palette. Choose the side to move and the side you want to play, then start against your configured Stockfish or Maia. You can change the opponent and Maia strength during play. Each committed move is saved immediately.
 
-Saved attempts open in analysis from the starting position. Use **Resume** to continue an unfinished attempt or **Play again** to create a separate attempt from the same root. Analysis supports temporary lines, engine suggestions, arrows, square marks, notes, and mistake glyphs. Copy or export a PGN from analysis, or back up the entire collection from the attempts list.
+Saved attempts open in analysis from the starting position. Use **Resume** to continue an unfinished attempt or **Practice** to create a separate attempt from the same root. Analysis supports temporary lines, engine suggestions, arrows, square marks, notes, and mistake glyphs. Copy or export a PGN from analysis, or back up the entire collection from the attempts list.
 
 Use **Edit tags** on a saved position or study to add or remove labels, then use **Filter by tag** to find matching entries. Personal practice attempts get the **My play** tag automatically. A new attempt started from a saved item also inherits its tags.
+
+Click the star beside a title to add or remove a favourite. **Favourites only** narrows the current Endgames view to starred entries.
+
+Use **Pieces** to find positions containing every selected piece type on the starting board. Enable **Exact combination** to exclude any other piece types. Kings are always present and are ignored by this filter. To add piece tags to an older database, run `node scripts/run-archive-tool.mjs scripts/tag-endgame-pieces.mjs path/to/endgames.sqlite3`.
 
 Endgames works offline and stores attempts in `endgames.sqlite3` under the app's user data folder. Review, setup, and export work without an archive or configured engines. Live practice uses the [existing local engine configuration](docs/tasks/local-engine-review/SETUP.md).
 

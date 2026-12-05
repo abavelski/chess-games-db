@@ -89,7 +89,7 @@ test('terminal outcomes and storage failures are atomic', t => {
 test('upgrades existing attempts and saves a custom-FEN study with its original variations', async t => {
   const { dir, store } = fixture(t);
   const existing = store.create(draft);
-  store.open().exec('DROP TABLE attempt_tags; DROP TABLE attempt_studies; PRAGMA user_version = 1;');
+  store.open().exec('DROP TABLE attempt_favourites; DROP TABLE attempt_tags; DROP TABLE attempt_studies; PRAGMA user_version = 1;');
   store.close();
   assert.deepEqual(store.get(existing.id), existing);
 
@@ -123,15 +123,15 @@ test('upgrades existing attempts and saves a custom-FEN study with its original 
   await store.backup(backupPath);
   const backup = new EndgamesStore(backupPath);
   try { assert.deepEqual(backup.get(study.id), refreshed); } finally { backup.close(); }
-  store.delete(target(refreshed));
-  assert.equal(store.open().prepare('SELECT count(*) AS count FROM attempt_studies WHERE attemptId = ?').get(study.id).count, 0);
+  assert.throws(() => store.delete(target(refreshed)), /Only personal practice attempts can be deleted/);
+  assert.deepEqual(store.get(study.id), refreshed);
 });
 
 test('upgrades version 2 and filters saved studies and practice by editable tags before paging', t => {
   const { store } = fixture(t);
   const practice = store.create(draft);
   const study = store.importStudy({ pgn: `[Event "Rook study"]\n[FEN "${draft.initialFen}"]\n\n42... Kd7 *` });
-  store.open().exec('DROP TABLE attempt_tags; PRAGMA user_version = 2;');
+  store.open().exec('DROP TABLE attempt_favourites; DROP TABLE attempt_tags; PRAGMA user_version = 2;');
   store.close();
 
   assert.deepEqual(store.get(study.id).tags, []);
@@ -150,6 +150,51 @@ test('upgrades version 2 and filters saved studies and practice by editable tags
   store.delete(target(replay));
   assert.equal(store.list({ tag: 'Искусство эндшпиля' }).total, 0);
   assert.deepEqual(store.list().tags, ['My play']);
+  const secondStudy = store.importStudy({ pgn: study.studyPgn, title: 'bishop study', tags: ['Book'] });
+  assert.equal(store.list({ kind: 'study', limit: 1 }).rows[0].id, secondStudy.id);
+  assert.equal(store.list({ kind: 'study', limit: 1, offset: 1 }).rows[0].id, study.id);
+  assert.equal(store.list({ kind: 'study', tag: 'Book' }).total, 1);
+  assert.deepEqual(store.list({ kind: 'study' }).tags, ['Book']);
+  assert.deepEqual(store.list({ kind: 'practice' }).rows.map(row => row.id), [practice.id]);
+  assert.deepEqual(store.list({ kind: 'practice' }).tags, ['My play']);
+});
+
+test('backfills piece tags and combines exact or inclusive piece filters with book tags', t => {
+  const { store } = fixture(t);
+  const pgn = fen => `[Event "Material"]\n[FEN "${fen}"]\n\n*`;
+  const rooks = store.importStudy({ pgn: pgn(draft.initialFen), tags: ['Book'] });
+  const mixed = store.importStudy({ pgn: pgn('4k3/8/8/8/8/8/P7/R3K3 w - - 0 1'), tags: ['Book'] });
+  store.open().exec("DELETE FROM attempt_tags WHERE key GLOB 'piece:*'");
+  assert.deepEqual(store.backfillPieceTags(), { positions: 2, added: 3 });
+  assert.deepEqual(store.backfillPieceTags(), { positions: 2, added: 0 });
+  assert.equal(store.list({ kind: 'study', tag: 'Book', pieces: ['r'] }).total, 2);
+  assert.deepEqual(store.list({ pieces: ['r'], exactPieces: true }).rows.map(row => row.id), [rooks.id]);
+  assert.deepEqual(store.list({ pieces: ['p', 'r'] }).rows.map(row => row.id), [mixed.id]);
+  assert.equal(store.list({ pieces: ['q', 'r'] }).total, 0);
+  store.setTags({ ...target(mixed), tags: ['Other book'] });
+  assert.deepEqual(store.list({ tag: 'Other book', pieces: ['p'] }).rows[0].pieceTags, ['Pawns', 'Rooks']);
+  assert.deepEqual(store.list().tags, ['Book', 'Other book']);
+});
+
+test('upgrades version 3 and filters persisted favourites without changing play revisions', t => {
+  const { store } = fixture(t);
+  const practice = store.create(draft);
+  const study = store.importStudy({ pgn: `[Event "Rook study"]\n[FEN "${draft.initialFen}"]\n\n*`, tags: ['Book'] });
+  store.open().exec('DROP TABLE attempt_favourites; PRAGMA user_version = 3;');
+  store.close();
+  assert.equal(store.get(study.id).favourite, false);
+  assert.equal(store.setFavourite({ id: study.id, favourite: true }), true);
+  store.setFavourite({ id: practice.id, favourite: true });
+  store.close();
+  const page = store.list({ favouritesOnly: true, kind: 'study', tag: 'Book', pieces: ['r'] });
+  assert.equal(page.total, 1);
+  assert.equal(page.rows[0].favourite, true);
+  assert.equal(page.rows[0].id, study.id);
+  assert.equal(store.get(practice.id).revision, practice.revision);
+  store.setFavourite({ id: study.id, favourite: false });
+  assert.equal(store.list({ favouritesOnly: true, kind: 'study' }).total, 0);
+  store.delete(target(practice));
+  assert.equal(store.list({ favouritesOnly: true }).total, 0);
 });
 
 test('take back removes the last player move and its reply but keeps the earlier position and markings', t => {

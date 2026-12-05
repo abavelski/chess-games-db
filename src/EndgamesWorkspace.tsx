@@ -5,9 +5,11 @@ import { EndgameImportDialog } from './EndgameImportDialog';
 import { EndgamePlay } from './EndgamePlay';
 import { EndgameSetup } from './EndgameSetup';
 import { EndgameBoard } from './EndgameBoard';
+import { FavouriteButton } from './FavouriteButton';
 import { colorName, EndgameDiscardDialog, opponentName, type EndgameLeaveGuard } from './EndgameControls';
 import { EMPTY_ENDGAME_FEN } from './endgame-position.mjs';
-import type { EndgameAttempt, EndgameDraft, EndgameHeader } from './endgame-types';
+import { pieceTypes, type PieceSymbol } from '../lib/endgames/pieces.mjs';
+import type { EndgameAttempt, EndgameDraft, EndgameHeader, EndgameKind } from './endgame-types';
 import './endgames.scss';
 
 type Review = { saved: EndgameAttempt; position: EndgameReviewPosition };
@@ -16,13 +18,20 @@ type Screen = { mode: 'list' }
   | { mode: 'analysis'; saved: EndgameAttempt; position?: EndgameReviewPosition; backTo?: Review }
   | { mode: 'play'; saved: EndgameAttempt; backTo?: Review };
 const pageSize = 20;
+const recordKinds = [['study', 'Book studies'], ['practice', 'My studies']] as const;
 const fresh: EndgameDraft = { title: 'Endgame practice', initialFen: EMPTY_ENDGAME_FEN, humanColor: 'white', engine: 'stockfish', rating: null };
 
 export default function EndgamesWorkspace({ active }: { active: boolean }) {
   const [screen, setScreen] = useState<Screen>({ mode: 'list' });
   const [page, setPage] = useState<Awaited<ReturnType<typeof window.endgames.list>>>();
   const [offset, setOffset] = useState(0);
+  const [kind, setKind] = useState<EndgameKind>('study');
   const [tag, setTag] = useState('');
+  const [pieces, setPieces] = useState<PieceSymbol[]>([]);
+  const [exactPieces, setExactPieces] = useState(false);
+  const [favouritesOnly, setFavouritesOnly] = useState(false);
+  const [favouriteChange, setFavouriteChange] = useState<{ id: string; favourite: boolean } | null>(null);
+  const [savingFavourite, setSavingFavourite] = useState(false);
   const [tagOptions, setTagOptions] = useState<string[]>([]);
   const [tagEdit, setTagEdit] = useState<{ row: EndgameHeader; text: string; error: string } | null>(null);
   const [error, setError] = useState('');
@@ -68,22 +77,35 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   }, [leaveStatus, requestLeave]);
   const heading = useRef<HTMLHeadingElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
   const tagDialog = useRef<HTMLDialogElement>(null);
+  const pieceFilter = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    if (!active || screen.mode !== 'list') return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const dropdown = pieceFilter.current;
+      if (dropdown?.open && event.target instanceof Node && !dropdown.contains(event.target)) {
+        dropdown.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [active, screen.mode]);
 
   const refresh = useCallback(async () => {
     const id = ++generation.current;
     try {
-      const value = await window.endgames.list({ offset, limit: pageSize, tag: tag || undefined });
+      const value = await window.endgames.list({ offset, limit: pageSize, kind, tag: tag || undefined, pieces, exactPieces, favouritesOnly });
       if (generation.current !== id) return;
       setTagOptions(value.tags);
       if (offset > 0 && !value.rows.length) setOffset(Math.max(0, offset - pageSize));
       else setPage(value);
     } catch (cause) { if (generation.current === id) setError(String(cause)); }
-  }, [offset, tag]);
+  }, [offset, kind, tag, pieces, exactPieces, favouritesOnly]);
 
   useEffect(() => {
     if (active && screen.mode === 'list') void refresh();
     return () => { generation.current++; };
-  }, [active, screen.mode, refresh]);
+  }, [active, screen.mode, refresh, favouriteChange]);
   useEffect(() => { if (active) heading.current?.focus({ preventScroll: true }); }, [active, screen.mode]);
   useEffect(() => {
     const dialog = deleteDialog.current;
@@ -107,6 +129,17 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
     catch (cause) { setError(String(cause)); }
     finally { running.current = false; setBusy(false); }
   }
+  const isFavourite = (row: EndgameHeader) => favouriteChange?.id === row.id ? favouriteChange.favourite : row.favourite;
+  async function toggleFavourite(row: EndgameHeader) {
+    if (savingFavourite) return;
+    setSavingFavourite(true);
+    setError('');
+    try {
+      const favourite = await window.endgames.setFavourite({ id: row.id, favourite: !isFavourite(row) });
+      setFavouriteChange({ id: row.id, favourite });
+    } catch (cause) { setError(String(cause)); }
+    finally { setSavingFavourite(false); }
+  }
   const setup = (initial: EndgameDraft, backTo?: Review) => {
     dirty.current = false;
     setError('');
@@ -117,6 +150,12 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   function showList() {
     setError('');
     setScreen({ mode: 'list' });
+  }
+  function resetResults() {
+    generation.current++;
+    setError('');
+    setPage(undefined);
+    setOffset(0);
   }
   const back = () => { if (requestLeave(showList)) showList(); };
   const backToAnalysis = () => {
@@ -138,7 +177,12 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
   }
 
   return <main className="endgames-workspace" aria-label="Endgames">
-    <header className="workspace-heading"><h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
+    <header className="workspace-heading">
+      <div className="endgame-title-row">
+        <h1 tabIndex={-1} ref={heading}>{screen.mode === 'list' ? 'Endgames' : screen.mode === 'setup' ? 'Set up position' : screen.saved.title}</h1>
+        {(screen.mode === 'analysis' || screen.mode === 'play') && <FavouriteButton label={screen.saved.title}
+          favourite={isFavourite(screen.saved)} disabled={busy || savingFavourite} onClick={() => void toggleFavourite(screen.saved)} />}
+      </div>
       {screen.mode !== 'list' && <div className="endgame-actions">
         {screen.backTo && <button type="button" className="secondary-button" disabled={busy} onClick={backToAnalysis}><ArrowLeft size={16} aria-hidden="true" />Back to analysis</button>}
         <button type="button" className="secondary-button" disabled={busy} onClick={back}>{!screen.backTo && <ArrowLeft size={16} aria-hidden="true" />}Back to attempts</button>
@@ -154,12 +198,21 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
           if (!(await window.endgames.backup()).canceled) setNotice('Endgames backup saved.');
         })}><DatabaseBackup size={16} aria-hidden="true" />Back up Endgames</button>
         {error && <button type="button" className="secondary-button" disabled={busy} onClick={() => void action(refresh)}>Retry list</button>}
+      </div>
+      <div className="endgame-actions endgame-filters">
+        <div className="endgame-kind-filter" role="group" aria-label="Record type">
+          {recordKinds.map(([value, label]) => <button key={value} type="button" className="secondary-button"
+            aria-pressed={kind === value} disabled={busy} onClick={() => {
+              if (kind === value) return;
+              resetResults();
+              setTagOptions([]);
+              setTag('');
+              setKind(value);
+            }}>{label}</button>)}
+        </div>
         <label className="field endgame-tag-filter"><span>Filter by tag</span>
           <select value={tag} disabled={busy} onChange={event => {
-            generation.current++;
-            setError('');
-            setPage(undefined);
-            setOffset(0);
+            resetResults();
             setTag(event.target.value);
           }}>
             <option value="">All tags</option>
@@ -167,24 +220,53 @@ export default function EndgamesWorkspace({ active }: { active: boolean }) {
             {tagOptions.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
           </select>
         </label>
+        <details className="endgame-piece-filter" ref={pieceFilter}>
+          <summary className="secondary-button">Pieces{pieces.length > 0 && ` (${pieces.length})`}</summary>
+          <fieldset className="workspace-card" aria-label="Filter by pieces">
+            {pieceTypes.map(({ symbol, label }) => <label key={symbol}>
+              <input type="checkbox" checked={pieces.includes(symbol)} disabled={busy} onChange={event => {
+                resetResults();
+                setPieces(event.target.checked ? [...pieces, symbol] : pieces.filter(piece => piece !== symbol));
+              }} />{label}
+            </label>)}
+            <label><input type="checkbox" checked={exactPieces} disabled={busy} onChange={event => {
+              resetResults();
+              setExactPieces(event.target.checked);
+            }} />Exact combination</label>
+          </fieldset>
+        </details>
+        <label className="endgame-favourites-filter">
+          <input type="checkbox" checked={favouritesOnly} disabled={busy} onChange={event => {
+            resetResults();
+            setFavouritesOnly(event.target.checked);
+          }} />Favourites only
+        </label>
       </div>
       {!page && !error && <p className="workspace-empty" role="status">Loading attempts…</p>}
-      {page?.total === 0 && <p className="workspace-empty">{tag ? 'No attempts match this tag.' : 'No saved attempts yet.'}</p>}
+      {page?.total === 0 && <p className="workspace-empty">{tag || pieces.length || favouritesOnly ? 'No attempts match these filters.' : 'No saved attempts yet.'}</p>}
       <ul className="endgame-attempts">{page?.rows.map(row => <li className="workspace-card" key={row.id}>
         <div className="endgame-thumbnail"><EndgameBoard fen={row.initialFen} orientation={row.humanColor} active={false} thumbnail /></div>
-        <div className="endgame-attempt-details"><h3><button type="button" className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button></h3>
+        <div className="endgame-attempt-details">
+          <div className="endgame-title-row">
+            <h3><button type="button" className="endgame-title" disabled={busy} onClick={() => open(row.id, 'analysis')}>{row.title}</button></h3>
+            <FavouriteButton label={row.title} favourite={isFavourite(row)} disabled={busy || savingFavourite} onClick={() => void toggleFavourite(row)} />
+          </div>
           <p><time dateTime={row.lastPlayedAt}>{new Date(row.lastPlayedAt).toLocaleString()}</time> · {colorName(row.humanColor)} · {row.plyCount} plies</p>
-          <p><span className="eco-tag">{row.isStudy ? 'Study' : row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span> {!row.isStudy && opponentName({
-            engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
-          })}</p>
-          {row.tags.length > 0 && <div className="endgame-tags">{row.tags.map(label => <span className="eco-tag" key={label}>{label}</span>)}</div>}
+          <p className="endgame-tags">
+            <span className="eco-tag">{row.isStudy ? 'Study' : row.state === 'unfinished' ? 'In progress' : row.state === 'abandoned' ? 'Practice ended' : row.result}</span>
+            {row.tags.map(label => <span className="eco-tag" key={label}>{label}</span>)}
+            {row.pieceTags.map(label => <span className="eco-tag endgame-piece-tag" key={'piece:' + label}>{label}</span>)}
+            {!row.isStudy && <span>{opponentName({
+              engine: row.lastEngine ?? row.engine, rating: row.lastEngine ? row.lastRating : row.rating,
+            })}</span>}
+          </p>
         </div>
         <div className="endgame-actions">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => open(row.id, 'analysis')}>Analyse</button>
           {row.state === 'unfinished' && <button type="button" className="primary-button" disabled={busy} onClick={() => open(row.id, 'play')}>Resume</button>}
-          <button type="button" className="secondary-button" disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating, tags: row.tags })}>Play again</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={() => setup({ title: row.title, initialFen: row.initialFen, humanColor: row.humanColor, engine: row.engine, rating: row.rating, tags: row.tags })}>Practice</button>
           <button type="button" className="secondary-button" disabled={busy} onClick={() => setTagEdit({ row, text: row.tags.join('\n'), error: '' })}>Edit tags</button>
-          <button type="button" className="subtle-button endgame-danger" disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>
+          {!row.isStudy && <button type="button" className="subtle-button endgame-danger" disabled={busy} onClick={() => setConfirmDelete(row)}>Delete</button>}
         </div>
       </li>)}</ul>
       {page && page.total > pageSize && <nav className="pagination" aria-label="Attempt pages">
